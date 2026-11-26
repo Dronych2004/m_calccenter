@@ -22,19 +22,6 @@ import { safeEval } from '../lib/safeEval';
 /* Тип режима углов */
 type AngleMode = 'deg' | 'rad';
 
-/**
- * Факториал числа (n!).
- * Вычисляет произведение всех натуральных чисел от 1 до n.
- */
-function factorial(n: number): number {
-  if (n < 0) return NaN;
-  if (n === 0 || n === 1) return 1;
-  if (n > 170) return Infinity;
-  let result = 1;
-  for (let i = 2; i <= n; i++) result *= i;
-  return result;
-}
-
 /* ==================== ГЛАВНЫЙ КОМПОНЕНТ ==================== */
 export default function EngineeringCalculator() {
   /* Текущее выражение (ввод) */
@@ -55,21 +42,6 @@ export default function EngineeringCalculator() {
   const lang = useLanguage();
 
   /* ==================== ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ==================== */
-
-  /**
-   * Конвертирует угол из градусов в радианы (если нужен режим deg).
-   */
-  const toRadians = useCallback((degrees: number): number => {
-    return angleMode === 'deg' ? (degrees * Math.PI) / 180 : degrees;
-  }, [angleMode]);
-
-  /**
-   * Конвертирует угол из радиан в градусы (если нужен режим deg).
-   */
-  const fromRadians = useCallback((radians: number): number => {
-    return angleMode === 'deg' ? (radians * 180) / Math.PI : radians;
-  }, [angleMode]);
-
 
   /**
    * Применяет математическую функцию к текущему выражению.
@@ -127,7 +99,7 @@ export default function EngineeringCalculator() {
         case 'ln10':
           return prev === '0' ? 'ln10' : `${prev}×ln10`;
         case 'openParen':
-          return prev === '0' ? '(' : `${prev}×(`;
+          return prev === '0' ? '(' : /[+\-×÷*/^(]\s*$/.test(prev) ? `${prev}(` : `${prev}×(`;
         case 'closeParen':
           return `${prev})`;
         default:
@@ -150,7 +122,7 @@ export default function EngineeringCalculator() {
     setExpression((prev) => {
       if (prev === '0' && num !== '.') return num;
       if (prev === '-0' && num !== '.') return '-' + num;
-      if (num === '.' && prev.includes('.')) return prev;
+      if (num === '.' && (prev.match(/[0-9.]*$/)?.[0] ?? '').includes('.')) return prev;
       return prev + num;
     });
   }, [justCalculated]);
@@ -170,7 +142,7 @@ export default function EngineeringCalculator() {
       }
       return prev + ' ' + op + ' ';
     });
-  }, [justCalculated]);
+  }, []);
 
   /**
    * Очищает всё.
@@ -201,14 +173,15 @@ export default function EngineeringCalculator() {
    */
   const handlePercent = useCallback(() => {
     try {
-      const current = parseFloat(expression);
+      const current = safeEval(expression, angleMode === 'deg');
       if (isNaN(current)) return;
+      setResult(''); setJustCalculated(false);
       const percentValue = current / 100;
       setExpression(String(percentValue));
     } catch {
       /* Игнорируем ошибки */
     }
-  }, [expression]);
+  }, [expression, angleMode]);
 
   /**
    * Вычисляет результат выражения.
@@ -216,96 +189,12 @@ export default function EngineeringCalculator() {
    */
   const calculate = useCallback(() => {
     try {
-      let expr = expression;
-
-      /* Замена констант */
-      expr = expr.replace(/π/g, `(${Math.PI})`);
-      expr = expr.replace(/(?<![a-z])e(?![a-z])/g, `(${Math.E})`);
-      expr = expr.replace(/ln2/g, `(${Math.LN2})`);
-      expr = expr.replace(/ln10/g, `(${Math.LN10})`);
-
-      /* Замена возведения в степень: x^y → Math.pow(x,y) */
-      expr = expr.replace(/\^/g, '**');
-
-      /* Тригонометрические функции — обратные */
-      expr = expr.replace(/asin\(([^)]+)\)/g, (_, inner) => {
-        return `(${fromRadians(Math.asin(parseFloat(inner)))})`;
-      });
-      expr = expr.replace(/acos\(([^)]+)\)/g, (_, inner) => {
-        return `(${fromRadians(Math.acos(parseFloat(inner)))})`;
-      });
-      expr = expr.replace(/atan\(([^)]+)\)/g, (_, inner) => {
-        return `(${fromRadians(Math.atan(parseFloat(inner)))})`;
-      });
-
-      /* Тригонометрические функции — прямые */
-      expr = expr.replace(/sin\(([^)]+)\)/g, (_, inner) => {
-        return `Math.sin(${toRadians(parseFloat(inner))})`;
-      });
-      expr = expr.replace(/cos\(([^)]+)\)/g, (_, inner) => {
-        return `Math.cos(${toRadians(parseFloat(inner))})`;
-      });
-      expr = expr.replace(/tan\(([^)]+)\)/g, (_, inner) => {
-        return `Math.tan(${toRadians(parseFloat(inner))})`;
-      });
-      /* Котангенс: cot(x) = 1/tan(x) = cos(x)/sin(x) */
-      expr = expr.replace(/cot\(([^)]+)\)/g, (_, inner) => {
-        return `(1/Math.tan(${toRadians(parseFloat(inner))}))`;
-      });
-      /* Секанс: sec(x) = 1/cos(x) */
-      expr = expr.replace(/sec\(([^)]+)\)/g, (_, inner) => {
-        return `(1/Math.cos(${toRadians(parseFloat(inner))}))`;
-      });
-      /* Косеканс: csc(x) = 1/sin(x) */
-      expr = expr.replace(/csc\(([^)]+)\)/g, (_, inner) => {
-        return `(1/Math.sin(${toRadians(parseFloat(inner))}))`;
-      });
-
-      /* Логарифмы */
-      expr = expr.replace(/log\(([^)]+)\)/g, 'Math.log10($1)');
-      expr = expr.replace(/ln\(([^)]+)\)/g, 'Math.log($1)');
-
-      /* Корни */
-      expr = expr.replace(/√\(([^)]+)\)/g, 'Math.sqrt($1)');
-      expr = expr.replace(/∛\(([^)]+)\)/g, 'Math.cbrt($1)');
-
-      /* Степени: ()² и ()³ */
-      expr = expr.replace(/\)\²/g, ')**2');
-      expr = expr.replace(/\)\³/g, ')**3');
-
-      /* Факториал: (n)! → factorial(n) */
-      expr = expr.replace(/\((\d+)\)!/g, (_, n) => String(factorial(parseInt(n))));
-      expr = expr.replace(/(\d+)!/g, (_, n) => String(factorial(parseInt(n))));
-
-      /* Модуль |x| */
-      expr = expr.replace(/\|([^|]+)\|/g, 'Math.abs($1)');
-
-      /* 1/x */
-      expr = expr.replace(/1\/\(([^)]+)\)/g, '(1/($1))');
-
-      /* mod (остаток от деления) → оператор % */
-      expr = expr.replace(/mod/g, '%');
-
-      /* Убираем префикс Math. для безопасного парсера
-       * (парсер поддерживает sin, cos, log, sqrt и т.д. напрямую) */
-      expr = expr.replace(/Math\.(sin|cos|tan|asin|acos|atan|log10|log|sqrt|cbrt|abs|pow|PI|E|PI)/g, '$1');
-      /* log10 → log (парсер использует log для log₁₀) */
-      expr = expr.replace(/\blog\b/g, 'log');
-
-      /* Замена операторов на JS */
-      expr = expr
-        .replace(/×/g, '*')
-        .replace(/÷/g, '/')
-        .replace(/\s+/g, ' ')
-        .trim();
-
-      /* Убираем завершающий оператор */
-      expr = expr.replace(/ [+\-*/%]$/, '');
-
-      if (!expr) return;
-
-      /* Безопасное вычисление через рекурсивный парсер (без eval/Function) */
-      const evalResult = safeEval(expr);
+      const expr = expression
+        .replace(/ln10/g, String(Math.LN10)).replace(/ln2/g, String(Math.LN2))
+        .replace(/\^/g, '**').replace(/√/g, 'sqrt').replace(/∛/g, 'cbrt')
+        .replace(/²/g, '**2').replace(/³/g, '**3').replace(/mod/g, '%')
+        .replace(/\|([^|]+)\|/g, 'abs($1)');
+      const evalResult = safeEval(expr, angleMode === 'deg');
 
       if (typeof evalResult !== 'number' || !isFinite(evalResult)) {
         throw new Error('Invalid result');
@@ -327,12 +216,13 @@ export default function EngineeringCalculator() {
       setExpression('Ошибка');
       setJustCalculated(true);
     }
-  }, [expression, angleMode, toRadians, fromRadians]);
+  }, [expression, angleMode]);
 
   /* ==================== ОБРАБОТКА КЛАВИАТУРЫ ==================== */
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLElement && (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)))) return;
       if ('0123456789.'.includes(e.key)) {
         e.preventDefault();
         handleNumber(e.key);
@@ -420,8 +310,8 @@ export default function EngineeringCalculator() {
               <div className="text-sm text-slate-300 break-all text-right w-full mb-1 min-h-[20px]">
                 {expression !== '0' ? expression : ''}
               </div>
-              <div className="text-2xl sm:text-3xl font-bold text-slate-800 break-all text-right w-full tracking-tight">
-                {result || expression}
+              <div data-testid="calc-display" className="text-2xl sm:text-3xl font-bold text-slate-800 break-all text-right w-full tracking-tight">
+                {justCalculated ? result || expression : expression}
               </div>
             </div>
 

@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { readFileSync, existsSync, statSync, mkdirSync } from 'node:fs'
 import { resolve, extname, sep } from 'node:path'
 import puppeteer from 'puppeteer'
+import { calculatorScenario } from './calculatorScenarios.mjs'
 const dist = resolve('dist')
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png' }
 const urls = [...readFileSync(resolve(dist, 'sitemap.xml'), 'utf8').matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => new URL(match[1]).pathname)
@@ -51,6 +52,7 @@ try {
   for (const width of [1440, 390]) {
     await page.setViewport({ width, height: 900 })
     for (const path of urls) {
+      console.log(`Checking ${width}px ${path}`)
       const response = await go(path)
       assert.equal(response.status(), 200, path)
       assert.equal(await page.$$eval('main h1', items => items.length), 1, path)
@@ -58,6 +60,8 @@ try {
       assert.equal(canonical, 'https://calccenter.ru' + path)
       assert(!(await page.$eval('main', element => element.textContent.includes('Что-то пошло не так'))), `Error boundary: ${path}`)
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `Horizontal overflow at ${width}: ${path}`)
+      await calculatorScenario(page, path, { click, fill })
+      if (process.env.SMOKE_OUTPUT_DIR && ['/customs','/util-fee','/osago','/penalty','/vacation','/wallpaper'].includes(path)) { mkdirSync(process.env.SMOKE_OUTPUT_DIR, { recursive: true }); await page.screenshot({ path: resolve(process.env.SMOKE_OUTPUT_DIR, `${path.slice(1)}-${width}.png`), fullPage: true }) }
     }
     await go('/ndfl')
     await fill('form input[inputmode="decimal"]', '100 000,00')

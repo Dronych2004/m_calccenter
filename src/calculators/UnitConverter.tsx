@@ -11,6 +11,7 @@ import { useState, useMemo } from 'react';
 import { useLanguage } from '../hooks/useLanguage';
 import SeoContent from '../components/SeoContent';
 import SeoHead from '../components/SeoHead';
+import { numberValue } from '../lib/input';
 
 /* Категории единиц */
 type Category = 'length' | 'weight' | 'volume' | 'temperature' | 'area';
@@ -49,9 +50,9 @@ const categories: Record<Category, { nameRu: string; nameEn: string; units: Unit
       { id: 'g', nameRu: 'Грамм (г)', nameEn: 'Gram (g)', factor: 0.001 },
       { id: 'kg', nameRu: 'Килограмм (кг)', nameEn: 'Kilogram (kg)', factor: 1 },
       { id: 't', nameRu: 'Тонна', nameEn: 'Ton', factor: 1000 },
-      { id: 'oz', nameRu: 'Унция', nameEn: 'Ounce', factor: 0.0283495 },
-      { id: 'lb', nameRu: 'Фунт', nameEn: 'Pound', factor: 0.453592 },
-      { id: 'st', nameRu: 'Стон (stone)', nameEn: 'Stone', factor: 6.35029 },
+      { id: 'oz', nameRu: 'Унция', nameEn: 'Ounce', factor: 0.028349523125 },
+      { id: 'lb', nameRu: 'Фунт', nameEn: 'Pound', factor: 0.45359237 },
+      { id: 'st', nameRu: 'Стон (stone)', nameEn: 'Stone', factor: 6.35029318 },
     ],
   },
   volume: {
@@ -61,12 +62,12 @@ const categories: Record<Category, { nameRu: string; nameEn: string; units: Unit
       { id: 'ml', nameRu: 'Миллилитр (мл)', nameEn: 'Milliliter (mL)', factor: 0.001 },
       { id: 'l', nameRu: 'Литр (л)', nameEn: 'Liter (L)', factor: 1 },
       { id: 'm3', nameRu: 'Кубический метр (м³)', nameEn: 'Cubic meter (m³)', factor: 1000 },
-      { id: 'tsp', nameRu: 'Чайная ложка', nameEn: 'Teaspoon', factor: 0.00492892 },
-      { id: 'tbsp', nameRu: 'Столовая ложка', nameEn: 'Tablespoon', factor: 0.0147868 },
-      { id: 'cup', nameRu: 'Чашка (cup)', nameEn: 'Cup', factor: 0.236588 },
-      { id: 'gal_us', nameRu: 'Галлон (US)', nameEn: 'Gallon (US)', factor: 3.78541 },
+      { id: 'tsp', nameRu: 'Чайная ложка', nameEn: 'Teaspoon', factor: 0.00492892159375 },
+      { id: 'tbsp', nameRu: 'Столовая ложка', nameEn: 'Tablespoon', factor: 0.01478676478125 },
+      { id: 'cup', nameRu: 'Чашка (cup)', nameEn: 'Cup', factor: 0.2365882365 },
+      { id: 'gal_us', nameRu: 'Галлон (US)', nameEn: 'Gallon (US)', factor: 3.785411784 },
       { id: 'gal_uk', nameRu: 'Галлон (UK)', nameEn: 'Gallon (UK)', factor: 4.54609 },
-      { id: 'floz_us', nameRu: 'Жидкая унция (US)', nameEn: 'Fluid ounce (US)', factor: 0.0295735 },
+      { id: 'floz_us', nameRu: 'Жидкая унция (US)', nameEn: 'Fluid ounce (US)', factor: 0.0295735295625 },
     ],
   },
   temperature: {
@@ -87,10 +88,10 @@ const categories: Record<Category, { nameRu: string; nameEn: string; units: Unit
       { id: 'm2', nameRu: 'Кв. метр (м²)', nameEn: 'Sq. meter (m²)', factor: 1 },
       { id: 'km2', nameRu: 'Кв. километр', nameEn: 'Sq. kilometer', factor: 1000000 },
       { id: 'ha', nameRu: 'Гектар', nameEn: 'Hectare', factor: 10000 },
-      { id: 'acre', nameRu: 'Акр', nameEn: 'Acre', factor: 4046.86 },
-      { id: 'ft2', nameRu: 'Кв. фут', nameEn: 'Sq. foot', factor: 0.092903 },
+      { id: 'acre', nameRu: 'Акр', nameEn: 'Acre', factor: 4046.8564224 },
+      { id: 'ft2', nameRu: 'Кв. фут', nameEn: 'Sq. foot', factor: 0.09290304 },
       { id: 'in2', nameRu: 'Кв. дюйм', nameEn: 'Sq. inch', factor: 0.00064516 },
-      { id: 'yd2', nameRu: 'Кв. ярд', nameEn: 'Sq. yard', factor: 0.836127 },
+      { id: 'yd2', nameRu: 'Кв. ярд', nameEn: 'Sq. yard', factor: 0.83612736 },
     ],
   },
 };
@@ -135,8 +136,10 @@ export default function UnitConverter() {
   const cat = categories[category];
 
   const result = useMemo(() => {
-    const val = parseFloat(inputValue);
-    if (isNaN(val)) return null;
+    const val = numberValue(inputValue);
+    if (!Number.isFinite(val)) return null;
+    if (category !== 'temperature' && val < 0) return null;
+    if (category === 'temperature' && convertTemperature(val, fromUnit, 'k') < -1e-10) return null;
 
     if (category === 'temperature') {
       return convertTemperature(val, fromUnit, toUnit);
@@ -213,7 +216,7 @@ export default function UnitConverter() {
               type="text"
               inputMode="decimal"
               value={inputValue}
-              onChange={(e) => setInputValue(e.target.value.replace(',', '.').replace(/[^0-9.\-]/g, ''))}
+              onChange={(e) => setInputValue(e.target.value)}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-slate-700 text-2xl font-bold text-center focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all tabular-nums"
             />
           </div>

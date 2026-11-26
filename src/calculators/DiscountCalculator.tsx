@@ -11,21 +11,21 @@ import { useState, useCallback } from 'react';
 import { useLanguage } from '../hooks/useLanguage';
 import SeoContent from '../components/SeoContent';
 import SeoHead from '../components/SeoHead';
+import { numberValue } from '../lib/input';
 
 export default function DiscountCalculator() {
   const [price, setPrice] = useState('');
   const [discount, setDiscount] = useState('');
   const [extraDiscount, setExtraDiscount] = useState('');
   const [calculated, setCalculated] = useState(false);
-  const [result, setResult] = useState<ReturnType<typeof calculate> | null>(null);
   const lang = useLanguage();
 
   const calculate = useCallback(() => {
-    const p = parseFloat(price);
-    const d = parseFloat(discount);
-    const ed = parseFloat(extraDiscount);
+    const p = numberValue(price);
+    const d = numberValue(discount);
+    const ed = numberValue(extraDiscount, 0);
 
-    if (!p || p <= 0) return null;
+    if (!Number.isFinite(p) || p < 0 || !Number.isFinite(ed) || ed < 0 || ed > 100) return null;
     if ((!d && d !== 0) || d < 0 || d > 100) return null;
 
     const firstDiscount = d / 100;
@@ -37,7 +37,7 @@ export default function DiscountCalculator() {
     if (ed && ed > 0 && ed <= 100) {
       const secondDiscount = ed / 100;
       finalPrice = priceAfterFirst * (1 - secondDiscount);
-      totalDiscountPercent = 100 - (finalPrice / p) * 100;
+      totalDiscountPercent = 100 * (1 - (1 - d / 100) * (1 - ed / 100));
     }
 
     const savings = p - finalPrice;
@@ -52,8 +52,9 @@ export default function DiscountCalculator() {
     };
   }, [price, discount, extraDiscount]);
 
+  const result = calculated ? calculate() : null;
+
   const handleCalculate = () => {
-    setResult(calculate());
     setCalculated(true);
   };
 
@@ -62,7 +63,6 @@ export default function DiscountCalculator() {
     setDiscount('');
     setExtraDiscount('');
     setCalculated(false);
-    setResult(null);
   };
 
   return (
@@ -99,7 +99,7 @@ export default function DiscountCalculator() {
                 type="text"
                 inputMode="decimal"
                 value={price}
-                onChange={(e) => setPrice(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                onChange={(e) => setPrice(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -114,11 +114,7 @@ export default function DiscountCalculator() {
                 type="text"
                 inputMode="decimal"
                 value={discount}
-                onChange={(e) => {
-                  const val = e.target.value.replace(',', '.').replace(/[^0-9.]/g, '');
-                  const num = parseFloat(val);
-                  if (val === '' || (num >= 0 && num <= 100)) setDiscount(val);
-                }}
+                onChange={(e) => setDiscount(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -133,11 +129,7 @@ export default function DiscountCalculator() {
                 type="text"
                 inputMode="decimal"
                 value={extraDiscount}
-                onChange={(e) => {
-                  const val = e.target.value.replace(',', '.').replace(/[^0-9.]/g, '');
-                  const num = parseFloat(val);
-                  if (val === '' || (num >= 0 && num <= 100)) setExtraDiscount(val);
-                }}
+                onChange={(e) => setExtraDiscount(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -166,7 +158,8 @@ export default function DiscountCalculator() {
           </div>
         </div>
 
-        {/* РЕЗУЛЬТАТЫ */}
+        {calculated && !result && <p role="alert" className="my-4 text-sm text-rose-700">{lang === 'ru' ? 'Проверьте значения: нужны допустимые числа и положительный срок. Отрицательные суммы и неполные числа не принимаются.' : 'Check the inputs: valid numbers and a positive term are required. Negative amounts and malformed numbers are rejected.'}</p>}
+      {/* РЕЗУЛЬТАТЫ */}
         <div className="flex-1">
           {calculated && result ? (
             <div className="space-y-4">

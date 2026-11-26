@@ -174,7 +174,7 @@ export default function CountryCodes() {
 
   const grouped = useMemo(() => {
     const filtered = countryCodes.filter((item) => {
-      const query = search.toLowerCase();
+      const query = search.trim().toLowerCase();
       if (!query) return true;
       return (
         item.country.toLowerCase().includes(query) ||
@@ -215,6 +215,7 @@ export default function CountryCodes() {
         </p>
       </div>
 
+      <p className="mb-4 text-sm text-slate-600">{lang === 'ru' ? 'Справочник выбранных стран. Общий код может обслуживать несколько стран; показанный префикс не всегда охватывает все номера страны. Для полного плана нумерации используйте данные ITU.' : 'Selected countries. A shared calling code may serve multiple countries, and a shown prefix may not cover every number in a country.'} <a className="underline" href="https://www.itu.int/oth/T0202">ITU</a></p>
       {/* Поиск */}
       <div className="mb-6">
         <div className="relative">

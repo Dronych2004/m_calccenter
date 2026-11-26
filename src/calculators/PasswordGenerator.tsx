@@ -19,13 +19,7 @@ import { t } from '../i18n';
 import { useLanguage } from '../hooks/useLanguage';
 import SeoContent from '../components/SeoContent';
 import SeoHead from '../components/SeoHead';
-
-const CHARSETS = {
-  uppercase: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
-  lowercase: 'abcdefghijklmnopqrstuvwxyz',
-  digits: '0123456789',
-  symbols: '!@#$%^&*()_+-=[]{}|;:,.<>?',
-};
+import { securePassword } from '../lib/password';
 
 interface StrengthLevel {
   label: string;
@@ -45,20 +39,6 @@ function getStrength(score: number): StrengthLevel {
     return { label: t('password.strengthGood'), color: 'text-emerald-600', bg: 'bg-emerald-50', barColor: 'bg-emerald-500' };
   }
   return { label: t('password.strengthExcellent'), color: 'text-indigo-600', bg: 'bg-indigo-50', barColor: 'bg-indigo-500' };
-}
-
-function generatePassword(length: number, options: { uppercase: boolean; lowercase: boolean; digits: boolean; symbols: boolean }): string {
-  let charset = '';
-  if (options.uppercase) charset += CHARSETS.uppercase;
-  if (options.lowercase) charset += CHARSETS.lowercase;
-  if (options.digits) charset += CHARSETS.digits;
-  if (options.symbols) charset += CHARSETS.symbols;
-
-  if (!charset) charset = CHARSETS.lowercase;
-
-  const array = new Uint32Array(length);
-  crypto.getRandomValues(array);
-  return Array.from(array, (v) => charset[v % charset.length]).join('');
 }
 
 function calculateStrength(password: string): number {
@@ -127,7 +107,7 @@ export default function PasswordGenerator() {
   }, []);
 
   const generate = useCallback(() => {
-    const newPassword = generatePassword(length, options);
+    const newPassword = securePassword(length, options);
     setPassword(newPassword);
     setCopied(false);
     setHistory((prev) => {
@@ -166,6 +146,7 @@ export default function PasswordGenerator() {
     // Ensure at least one option is enabled
     if (!Object.values(newOptions).some(Boolean)) return;
     setOptions(newOptions);
+    setPassword(''); setCopied(false);
   };
 
   return (
@@ -204,7 +185,7 @@ export default function PasswordGenerator() {
                 min="4"
                 max="64"
                 value={length}
-                onChange={(e) => setLength(parseInt(e.target.value))}
+                onChange={(e) => { setLength(Number(e.target.value)); setPassword(''); setCopied(false); }}
                 className="w-full h-2 bg-slate-100 rounded-full appearance-none cursor-pointer accent-indigo-500"
               />
               <div className="flex justify-between mt-1">

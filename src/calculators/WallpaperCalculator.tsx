@@ -24,6 +24,7 @@ import { t } from '../i18n';
 import { useLanguage } from '../hooks/useLanguage';
 import SeoContent from '../components/SeoContent';
 import SeoHead from '../components/SeoHead';
+import { numberValue } from '../lib/input';
 
 /* Режим калькулятора */
 type CalcMode = 'wallpaper' | 'paint';
@@ -58,30 +59,33 @@ export default function WallpaperCalculator() {
   /* ==================== ВЫЧИСЛЕНИЯ ==================== */
 
   const handleCalculate = useCallback(() => {
-    const w = parseFloat(roomWidth);
-    const l = parseFloat(roomLength);
-    const h = parseFloat(roomHeight);
-    const dw = parseFloat(doorWidth) || 0;
-    const dh = parseFloat(doorHeight) || 0;
-    const ww = parseFloat(windowWidth) || 0;
-    const wh = parseFloat(windowHeight) || 0;
-    const wc = parseInt(windowCount) || 0;
-    const rw = parseFloat(rollWidth);
-    const rl = parseFloat(rollLength);
-    const coverage = parseFloat(paintCoverage);
-    const volume = parseFloat(paintVolume);
+    setWallArea(null); setWallpaperResult(null); setPaintResult(null);
+    const w = numberValue(roomWidth);
+    const l = numberValue(roomLength);
+    const h = numberValue(roomHeight);
+    const dw = numberValue(doorWidth, 0);
+    const dh = numberValue(doorHeight, 0);
+    const ww = numberValue(windowWidth, 0);
+    const wh = numberValue(windowHeight, 0);
+    const wc = numberValue(windowCount, 0);
+    const rw = numberValue(rollWidth);
+    const rl = numberValue(rollLength);
+    const coverage = numberValue(paintCoverage);
+    const volume = numberValue(paintVolume);
 
-    if (!w || !l || !h || w <= 0 || l <= 0 || h <= 0) {
+    if (![w, l, h, dw, dh, ww, wh, wc].every(Number.isFinite) || w <= 0 || l <= 0 || h <= 0 || [dw, dh, ww, wh, wc].some(v => v < 0) || !Number.isInteger(wc)) {
       setCalculated(true);
       return;
     }
 
+    if (mode === 'wallpaper' ? ![rw, rl].every(v => Number.isFinite(v) && v > 0) || rl < h + 0.05 : ![coverage, volume].every(v => Number.isFinite(v) && v > 0)) { setCalculated(true); return; }
     /* Периметр и площадь стен */
     const perimeter = 2 * (w + l);
     const grossArea = perimeter * h;
     const doorArea = dw * dh;
     const windowArea = ww * wh * wc;
-    const netArea = Math.max(0, grossArea - doorArea - windowArea);
+    if (doorArea + windowArea > grossArea) { setCalculated(true); return; }
+    const netArea = grossArea - doorArea - windowArea;
 
     setWallArea({ perimeter, grossArea, doorArea, windowArea, netArea });
 
@@ -92,7 +96,9 @@ export default function WallpaperCalculator() {
       const wall2Strips = Math.ceil(l / rw);
       const totalStrips = wall1Strips * 2 + wall2Strips * 2;
       const totalLength = totalStrips * stripLength;
-      const rolls = Math.ceil(totalLength / rl);
+      const stripsPerRoll = Math.floor(rl / stripLength);
+      if (stripsPerRoll < 1) { setCalculated(true); return; }
+      const rolls = Math.ceil(totalStrips / stripsPerRoll);
       setWallpaperResult({ stripLength, totalStrips, totalLength, rolls });
     } else {
       setWallpaperResult(null);
@@ -108,7 +114,7 @@ export default function WallpaperCalculator() {
     }
 
     setCalculated(true);
-  }, [roomWidth, roomLength, roomHeight, doorWidth, doorHeight, windowWidth, windowHeight, windowCount, rollWidth, rollLength, paintCoverage, paintVolume]);
+  }, [roomWidth, roomLength, roomHeight, doorWidth, doorHeight, windowWidth, windowHeight, windowCount, rollWidth, rollLength, paintCoverage, paintVolume, mode]);
 
   /* ==================== ФОРМАТИРОВАНИЕ ==================== */
 
@@ -117,7 +123,7 @@ export default function WallpaperCalculator() {
   /* ==================== РЕНДЕР ==================== */
 
   return (
-    <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 animate-fade-in overflow-hidden">
+    <div onChangeCapture={() => setCalculated(false)} className="mx-auto max-w-4xl px-4 sm:px-6 py-10 animate-fade-in overflow-hidden">
       <SeoHead
         title={lang === 'ru' ? 'Калькулятор обоев и краски онлайн — бесплатно | CalcCenter' : 'Wallpaper & Paint Calculator Online — Free | CalcCenter'}
         description={lang === 'ru'
@@ -125,6 +131,8 @@ export default function WallpaperCalculator() {
           : 'Free online wallpaper and paint calculator. Calculate the number of wallpaper rolls and paint cans for renovation.'}
         canonical="https://calccenter.ru/wallpaper"
       />
+      <p className="mb-4 text-sm text-slate-600">{lang === 'ru' ? 'Обои: целые полосы с запасом 5 см, без подбора рисунка; проёмы не уменьшают число полос. Краска: один слой. Для нескольких слоёв умножьте расход. Размеры рулона должны позволять выкроить хотя бы одну полосу.' : 'Wallpaper uses full strips with 5 cm trim, without pattern matching; openings do not reduce strip count. Paint estimate is for one coat.'}</p>
+      {calculated && !wallArea && <p role="alert" className="mb-4 text-sm text-rose-700">{lang === 'ru' ? 'Проверьте размеры и параметры выбранного материала. Рулон должен вмещать целую полосу.' : 'Check dimensions and material parameters. A roll must hold at least one full strip.'}</p>}
       {/* Заголовок */}
       <div className="text-center mb-8">
         <h1 className="text-3xl sm:text-4xl font-bold text-slate-800 mb-2 tracking-tight">{t('wallpaper.title')}</h1>
@@ -145,13 +153,13 @@ export default function WallpaperCalculator() {
               {/* Ширина */}
               <div>
                 <label className="block text-xs text-slate-400 mb-1">{t('wallpaper.width')}</label>
-                <input type="text" inputMode="decimal" value={roomWidth} onChange={(e) => setRoomWidth(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))} placeholder="0"
+                <input type="text" inputMode="decimal" value={roomWidth} onChange={(e) => setRoomWidth(e.target.value)} placeholder="0"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" />
               </div>
               {/* Длина */}
               <div>
                 <label className="block text-xs text-slate-400 mb-1">{t('wallpaper.length')}</label>
-                <input type="text" inputMode="decimal" value={roomLength} onChange={(e) => setRoomLength(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))} placeholder="0"
+                <input type="text" inputMode="decimal" value={roomLength} onChange={(e) => setRoomLength(e.target.value)} placeholder="0"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" />
               </div>
             </div>
@@ -159,7 +167,7 @@ export default function WallpaperCalculator() {
             {/* Высота */}
             <div className="mb-5">
               <label className="block text-xs text-slate-400 mb-1">{t('wallpaper.wallHeightLabel')}</label>
-              <input type="text" inputMode="decimal" value={roomHeight} onChange={(e) => setRoomHeight(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))} placeholder="0"
+              <input type="text" inputMode="decimal" value={roomHeight} onChange={(e) => setRoomHeight(e.target.value)} placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" />
             </div>
 
@@ -167,9 +175,9 @@ export default function WallpaperCalculator() {
             <div className="mb-4">
               <label className="block text-xs text-slate-400 mb-1">{t('wallpaper.door')}</label>
               <div className="grid grid-cols-2 gap-3">
-                <input type="text" inputMode="decimal" value={doorWidth} onChange={(e) => setDoorWidth(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))} placeholder="0.9"
+                <input type="text" inputMode="decimal" value={doorWidth} onChange={(e) => setDoorWidth(e.target.value)} placeholder="0.9"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" />
-                <input type="text" inputMode="decimal" value={doorHeight} onChange={(e) => setDoorHeight(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))} placeholder="2.0"
+                <input type="text" inputMode="decimal" value={doorHeight} onChange={(e) => setDoorHeight(e.target.value)} placeholder="2.0"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" />
               </div>
             </div>
@@ -178,11 +186,11 @@ export default function WallpaperCalculator() {
             <div className="mb-6">
               <label className="block text-xs text-slate-400 mb-1">{t('wallpaper.window')}</label>
               <div className="grid grid-cols-3 gap-3">
-                <input type="text" inputMode="decimal" value={windowWidth} onChange={(e) => setWindowWidth(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))} placeholder="1.2"
+                <input type="text" inputMode="decimal" value={windowWidth} onChange={(e) => setWindowWidth(e.target.value)} placeholder="1.2"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" />
-                <input type="text" inputMode="decimal" value={windowHeight} onChange={(e) => setWindowHeight(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))} placeholder="1.4"
+                <input type="text" inputMode="decimal" value={windowHeight} onChange={(e) => setWindowHeight(e.target.value)} placeholder="1.4"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400 transition-all" />
-                <input type="text" inputMode="numeric" value={windowCount} onChange={(e) => setWindowCount(e.target.value.replace(/\D/g, ''))} placeholder="1"
+                <input type="text" inputMode="numeric" value={windowCount} onChange={(e) => setWindowCount(e.target.value)} placeholder="1"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" />
               </div>
             </div>
@@ -208,12 +216,12 @@ export default function WallpaperCalculator() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs text-slate-400 mb-1">{t('wallpaper.wallpaperWidth')}</label>
-                    <input type="text" inputMode="decimal" value={rollWidth} onChange={(e) => setRollWidth(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                    <input type="text" inputMode="decimal" value={rollWidth} onChange={(e) => setRollWidth(e.target.value)}
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" />
                   </div>
                   <div>
                     <label className="block text-xs text-slate-400 mb-1">{t('wallpaper.wallpaperLength')}</label>
-                    <input type="text" inputMode="decimal" value={rollLength} onChange={(e) => setRollLength(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                    <input type="text" inputMode="decimal" value={rollLength} onChange={(e) => setRollLength(e.target.value)}
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" />
                   </div>
                 </div>
@@ -229,12 +237,12 @@ export default function WallpaperCalculator() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs text-slate-400 mb-1">{t('wallpaper.paintCoverage')}</label>
-                    <input type="text" inputMode="decimal" value={paintCoverage} onChange={(e) => setPaintCoverage(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                    <input type="text" inputMode="decimal" value={paintCoverage} onChange={(e) => setPaintCoverage(e.target.value)}
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" />
                   </div>
                   <div>
                     <label className="block text-xs text-slate-400 mb-1">{t('wallpaper.paintCapacity')}</label>
-                    <input type="text" inputMode="decimal" value={paintVolume} onChange={(e) => setPaintVolume(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                    <input type="text" inputMode="decimal" value={paintVolume} onChange={(e) => setPaintVolume(e.target.value)}
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all" />
                   </div>
                 </div>
@@ -344,7 +352,7 @@ export default function WallpaperCalculator() {
                     <div className="flex justify-between text-sm">
                       <span className="text-slate-400">{t('wallpaper.extraPaint')}</span>
                       <span className="font-medium text-slate-700">
-                        {fmt((paintResult.cans * parseFloat(paintVolume)) - paintResult.litersNeeded)} л
+                        {fmt((paintResult.cans * numberValue(paintVolume)) - paintResult.litersNeeded)} л
                       </span>
                     </div>
                   </div>
@@ -368,7 +376,7 @@ export default function WallpaperCalculator() {
         </div>
       </div>
 
-      <SeoContent title={lang === 'ru' ? 'Обои и краска: как рассчитать' : 'Wallpaper and Paint Calculator'} description={lang === 'ru' ? 'Калькулятор обоев и краски помогает рассчитать точное количество рулонов обоев или банок краски для ремонта.\n\nДля обоев введите размеры комнаты, размеры окон и дверей, а также размер рулона. Калькулятор рассчитает количество рулонов с учётом раппорта рисунка.\n\nДля краски введите площадь стен, расход краски на м² и размер банки.' : 'The wallpaper and paint calculator helps you calculate the exact number of wallpaper rolls or paint cans for renovation.'} faq={[{ q: lang === 'ru' ? 'Как рассчитать площадь стен?' : 'How to calculate wall area?', a: lang === 'ru' ? 'Площадь стен = (Длина + Ширина) × 2 × Высота. Вычтите площадь окон и дверей.' : 'Wall area = (Length + Width) × 2 × Height. Subtract window and door areas.' }]} />
+      <SeoContent title={lang === 'ru' ? 'Обои и краска: как рассчитать' : 'Wallpaper and Paint Calculator'} description={lang === 'ru' ? 'Калькулятор обоев и краски помогает рассчитать точное количество рулонов обоев или банок краски для ремонта.\n\nДля обоев введите размеры комнаты, размеры окон и дверей, а также размер рулона. Калькулятор рассчитает количество рулонов без подбора рисунка, с учётом целых полос.\n\nДля краски введите площадь стен, расход краски на м² и размер банки.' : 'The wallpaper and paint calculator helps you calculate the exact number of wallpaper rolls or paint cans for renovation.'} faq={[{ q: lang === 'ru' ? 'Как рассчитать площадь стен?' : 'How to calculate wall area?', a: lang === 'ru' ? 'Площадь стен = (Длина + Ширина) × 2 × Высота. Вычтите площадь окон и дверей.' : 'Wall area = (Length + Width) × 2 × Height. Subtract window and door areas.' }]} />
     </div>
   );
 }

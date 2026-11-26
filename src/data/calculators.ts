@@ -31,7 +31,7 @@ export const categories: Category[] = [
       { path: '/credit', titleRu: 'Кредитный', titleEn: 'Credit' },
       { path: '/auto-credit', titleRu: 'Автокредит', titleEn: 'Auto Loan' },
       { path: '/osago', titleRu: 'ОСАГО', titleEn: 'OSAGO' },
-      { path: '/vacation', titleRu: 'Отпускные', titleEn: 'Vacation Pay' },
+      { path: '/vacation', titleRu: 'Компенсация отпуска', titleEn: 'Unused Leave' },
       { path: '/penalty', titleRu: 'Пени', titleEn: 'Penalty' },
     ],
   },

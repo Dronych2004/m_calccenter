@@ -10,13 +10,14 @@ import { CalcIcon } from './Icons';
 import { categories } from '../data/calculators';
 
 export default function Header() {
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileOpenPath, setMobileOpenPath] = useState<string | null>(null);
   const [openCategory, setOpenCategory] = useState<string | null>(null);
   const lang = useLanguage();
   const location = useLocation();
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => { setMobileOpen(false); }, [location.pathname]);
+  const mobileOpen = mobileOpenPath === location.pathname;
+  const setMobileOpen = (open: boolean) => setMobileOpenPath(open ? location.pathname : null);
 
   /* Очистка таймера при размонтировании */
   useEffect(() => {

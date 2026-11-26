@@ -14,10 +14,11 @@
 import { useState } from 'react';
 import { t } from '../i18n';
 import { formatCurrency, formatNumber } from '../lib/format';
-import { useLoanCalculator, type PaymentType, type LoanResult } from '../hooks/useLoanCalculator';
+import { useLoanCalculator, type PaymentType } from '../hooks/useLoanCalculator';
 import { useLanguage } from '../hooks/useLanguage';
 import SeoContent from '../components/SeoContent';
 import SeoHead from '../components/SeoHead';
+import { numberValue } from '../lib/input';
 
 type DownPaymentMode = 'percent' | 'fixed';
 
@@ -31,11 +32,10 @@ export default function AutoCreditCalculator() {
   const [paymentType, setPaymentType] = useState<PaymentType>('annuity');
   const [showSchedule, setShowSchedule] = useState(false);
   const [calculated, setCalculated] = useState(false);
-  const [result, setResult] = useState<LoanResult | null>(null);
 
   /* Рассчитываем первый взнос в рублях для передачи в хук */
-  const dpValue = parseFloat(downPayment) || 0;
-  const price = parseFloat(carPrice) || 0;
+  const dpValue = numberValue(downPayment, 0);
+  const price = numberValue(carPrice);
   const downPaymentRub = downPaymentMode === 'percent'
     ? price * (dpValue / 100)
     : dpValue;
@@ -57,11 +57,11 @@ export default function AutoCreditCalculator() {
     setPaymentType('annuity');
     setShowSchedule(false);
     setCalculated(false);
-    setResult(null);
   };
 
+  const result = calculated ? calculate() : null;
+
   const handleCalculate = () => {
-    setResult(calculate());
     setCalculated(true);
   };
 
@@ -97,12 +97,12 @@ export default function AutoCreditCalculator() {
                 type="text"
                 inputMode="numeric"
                 value={carPrice}
-                onChange={(e) => setCarPrice(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setCarPrice(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
               {carPrice && (
-                <p className="mt-1.5 text-xs text-slate-300">{formatCurrency(parseFloat(carPrice))}</p>
+                <p className="mt-1.5 text-xs text-slate-300">{formatCurrency(numberValue(carPrice))}</p>
               )}
             </div>
 
@@ -116,7 +116,7 @@ export default function AutoCreditCalculator() {
                   type="text"
                   inputMode="decimal"
                   value={downPayment}
-                  onChange={(e) => setDownPayment(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                  onChange={(e) => setDownPayment(e.target.value)}
                   placeholder="0"
                   className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
                 />
@@ -147,8 +147,8 @@ export default function AutoCreditCalculator() {
               {downPayment && carPrice && (
                 <p className="mt-1.5 text-xs text-slate-300">
                   {downPaymentMode === 'percent'
-                    ? `${formatCurrency(parseFloat(carPrice) * (parseFloat(downPayment) || 0) / 100)}`
-                    : `${((parseFloat(downPayment) || 0) / parseFloat(carPrice) * 100).toFixed(1)}%`}
+                    ? `${formatCurrency(numberValue(carPrice) * (numberValue(downPayment, 0)) / 100)}`
+                    : `${((numberValue(downPayment, 0)) / numberValue(carPrice) * 100).toFixed(1)}%`}
                 </p>
               )}
             </div>
@@ -162,7 +162,7 @@ export default function AutoCreditCalculator() {
                 type="text"
                 inputMode="decimal"
                 value={interestRate}
-                onChange={(e) => setInterestRate(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                onChange={(e) => setInterestRate(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -177,7 +177,7 @@ export default function AutoCreditCalculator() {
                 type="text"
                 inputMode="numeric"
                 value={loanTerm}
-                onChange={(e) => setLoanTerm(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setLoanTerm(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -230,7 +230,8 @@ export default function AutoCreditCalculator() {
           </div>
         </div>
 
-        {/* РЕЗУЛЬТАТЫ */}
+        {calculated && !result && <p role="alert" className="my-4 text-sm text-rose-700">{lang === 'ru' ? 'Проверьте значения: нужны допустимые числа и положительный срок. Отрицательные суммы и неполные числа не принимаются.' : 'Check the inputs: valid numbers and a positive term are required. Negative amounts and malformed numbers are rejected.'}</p>}
+      {/* РЕЗУЛЬТАТЫ */}
         <div className="flex-1">
           {calculated && result ? (
             <div className="space-y-4">

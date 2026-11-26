@@ -1,7 +1,7 @@
 /**
  * Калькулятор дней между датами
  *
- * Точно считает количество календарных, рабочих и выходных дней
+ * Считает количество календарных, будних (без учёта праздников) и выходных дней
  * между двумя выбранными датами. Также показывает количество
  * месяцев, недель и лет.
  *
@@ -10,11 +10,12 @@
  * - Рабочие дни = календарные минус субботы и воскресенья
  * - Выходные = общее минус рабочие
  */
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { t } from '../i18n';
 import { useLanguage } from '../hooks/useLanguage';
 import SeoContent from '../components/SeoContent';
 import SeoHead from '../components/SeoHead';
+import { dateDifference, todayLocal } from '../lib/input';
 
 /* Структура результата подсчёта */
 interface DateResult {
@@ -30,74 +31,21 @@ interface DateResult {
  * Подсчитывает разницу между двумя датами.
  * Использует UTC для корректного учёта часовых поясов.
  */
-function calculateDateDiff(start: string, end: string): DateResult | null {
-  if (!start || !end) return null;
-
-  const startDate = new Date(start);
-  const endDate = new Date(end);
-
-  if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) return null;
-
-  /* Разница в миллисекундах (абсолютное значение) */
-  const diffMs = Math.abs(endDate.getTime() - startDate.getTime());
-
-  /* Календарные дни */
-  const calendarDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-
-  /* Вычисляем рабочие/выходные, проходя по каждому дню */
-  const startUTC = new Date(Date.UTC(startDate.getFullYear(), startDate.getMonth(), startDate.getDate()));
-  const endUTC = new Date(Date.UTC(endDate.getFullYear(), endDate.getMonth(), endDate.getDate()));
-
-  let weekdays = 0;
-  let weekendDays = 0;
-
-  /* Определяем направление, чтобы итерировать от меньшей к большей */
-  const direction = endUTC.getTime() >= startUTC.getTime() ? 1 : -1;
-  const current = new Date(startUTC);
-
-  while (current.getTime() !== endUTC.getTime()) {
-    const day = current.getUTCDay();
-    if (day === 0 || day === 6) {
-      weekendDays++;
-    } else {
-      weekdays++;
-    }
-    current.setUTCDate(current.getUTCDate() + direction);
-  }
-
-  const weeks = Math.floor(calendarDays / 7);
-  const months = Math.round(calendarDays / 30.44); /* Среднее количество дней в месяце */
-  const years = Math.round(calendarDays / 365.25);
-
-  return { calendarDays, weekdays, weekendDays, weeks, months, years };
-}
+const calculateDateDiff = dateDifference;
 
 /* ==================== ГЛАВНЫЙ КОМПОНЕНТ ==================== */
 export default function DateCalculator() {
-  const [startDate, setStartDate] = useState('');
+  const [startDate, setStartDate] = useState(todayLocal);
   const [endDate, setEndDate] = useState('');
   const [result, setResult] = useState<DateResult | null>(null);
   const lang = useLanguage();
-
-  /**
-   * Автоматически ставит сегодняшнюю дату как начальную при загрузке.
-   */
-  useEffect(() => {
-    const today = new Date();
-    const yyyy = today.getFullYear();
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const dd = String(today.getDate()).padStart(2, '0');
-    setStartDate(`${yyyy}-${mm}-${dd}`);
-  }, []);
 
   /**
    * Вычисляет результат при нажатии кнопки.
    */
   const handleCalculate = useCallback(() => {
     const res = calculateDateDiff(startDate, endDate);
-    if (res) {
-      setResult(res);
-    }
+    setResult(res);
   }, [startDate, endDate]);
 
   /**
@@ -106,10 +54,11 @@ export default function DateCalculator() {
   const formatDate = (dateStr: string): string => {
     if (!dateStr) return '';
     const d = new Date(dateStr);
-    return d.toLocaleDateString('ru-RU', {
+    return d.toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'en-US', {
       day: 'numeric',
       month: 'long',
       year: 'numeric',
+      timeZone: 'UTC',
     });
   };
 
@@ -118,10 +67,11 @@ export default function DateCalculator() {
       <SeoHead
         title={lang === 'ru' ? 'Калькулятор дней между датами — бесплатно | CalcCenter' : 'Date Calculator — Days Between Dates | CalcCenter'}
         description={lang === 'ru'
-          ? 'Бесплатный онлайн калькулятор дат. Узнайте количество дней между двумя датами, включая рабочие и выходные дни.'
-          : 'Free online date calculator. Find the number of days between two dates, including working days and weekends.'}
+          ? 'Бесплатный онлайн калькулятор дат. Узнайте количество дней между двумя датами, включая будние и выходные дни без производственного календаря.'
+          : 'Free online date calculator. Find the number of days between two dates, including weekdays and weekends, without public holidays.'}
         canonical="https://calccenter.ru/days"
       />
+      <p className="mb-4 text-sm text-slate-600">{lang === 'ru' ? 'Начальная дата включается, конечная — нет; при обратном порядке результат симметричен. Будние дни — понедельник–пятница, без праздников и переносов производственного календаря.' : 'The earlier date is included and the later date excluded; reversing inputs gives the same result. Weekdays mean Monday–Friday, without public holidays or calendar transfers.'}</p>
       {/* Заголовок */}
       <div className="text-center mb-10">
         <h1 className="text-3xl sm:text-4xl font-bold text-slate-800 mb-2 tracking-tight">
@@ -141,7 +91,7 @@ export default function DateCalculator() {
             <input
               type="date"
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => { setStartDate(e.target.value); setResult(null); }}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
             />
             {startDate && (
@@ -157,7 +107,7 @@ export default function DateCalculator() {
             <input
               type="date"
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(e) => { setEndDate(e.target.value); setResult(null); }}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
             />
             {endDate && (
@@ -305,7 +255,7 @@ export default function DateCalculator() {
         </div>
       )}
 
-      <SeoContent title={lang === 'ru' ? 'О калькуляторе дат' : 'About the Date Calculator'} description={lang === 'ru' ? 'Калькулятор дат определяет количество дней между двумя датами. Он различает календарные и рабочие дни, учитывая государственные праздники и выходные.\n\nВыберите начальную и конечную даты, и калькулятор покажет разницу в днях, неделях и месяцах. Отдельно будет показано количество рабочих и выходных дней.\n\nЭто полезно для расчёта отпуска, дедлайнов, сроков договоров и других задач, где важно знать точное количество рабочих дней.' : 'The date calculator determines the number of days between two dates. It distinguishes between calendar and working days, accounting for public holidays and weekends.'} faq={[{ q: lang === 'ru' ? 'Как считаются рабочие дни?' : 'How are working days counted?', a: lang === 'ru' ? 'Рабочие дни — это будние дни (пн–пт), за вычетом государственных праздников.' : 'Working days are weekdays (Mon–Fri), minus public holidays.' }]} />
+      <SeoContent title={lang === 'ru' ? 'О калькуляторе дат' : 'About the Date Calculator'} description={lang === 'ru' ? 'Калькулятор дат определяет количество дней между двумя датами. Он различает календарные и рабочие дни, учитывая государственные праздники и выходные.\n\nВыберите начальную и конечную даты, и калькулятор покажет разницу в днях, неделях и месяцах. Отдельно будет показано количество будних (без учёта праздников) и выходных дней.\n\nЭто полезно для расчёта отпуска, дедлайнов, сроков договоров и других задач, где важно знать точное количество будних (без учёта праздников) дней.' : 'The date calculator determines the number of days between two dates. It distinguishes between calendar and working days, accounting for public holidays and weekends.'} faq={[{ q: lang === 'ru' ? 'Как считаются рабочие дни?' : 'How are working days counted?', a: lang === 'ru' ? 'Рабочие дни — это будние дни (пн–пт), за вычетом государственных праздников.' : 'Working days are weekdays (Mon–Fri), minus public holidays.' }]} />
     </div>
   );
 }

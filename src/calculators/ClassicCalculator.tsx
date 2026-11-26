@@ -66,7 +66,7 @@ export default function ClassicCalculator() {
       /* Если текущее значение "-0" и введена не точка — заменяем */
       if (prev === '-0' && num !== '.') return '-' + num;
       /* Если уже есть точка — не даём добавить вторую */
-      if (num === '.' && prev.includes('.')) return prev;
+      if (num === '.' && (prev.match(/[0-9.]*$/)?.[0] ?? '').includes('.')) return prev;
       return prev + num;
     });
     setLastWasOperator(false);
@@ -85,13 +85,13 @@ export default function ClassicCalculator() {
 
       /* Если последний символ — оператор, заменяем его */
       if (lastWasOperator) {
-        return prev.slice(0, -1) + ' ' + op + ' ';
+        return prev.trimEnd().slice(0, -1).trimEnd() + ' ' + op + ' ';
       }
 
       return prev + ' ' + op + ' ';
     });
     setLastWasOperator(true);
-  }, [lastWasOperator, justCalculated]);
+  }, [lastWasOperator]);
 
   /**
    * Вычисляет результат выражения.
@@ -100,20 +100,17 @@ export default function ClassicCalculator() {
   const calculate = useCallback(() => {
     try {
       /* Заменяем символы операций на JavaScript-операторы */
-      let expr = expression
+      const expr = expression
         .replace(/×/g, '*')
         .replace(/÷/g, '/')
         .replace(/\s+/g, ' ')
         .trim();
 
-      /* Убираем завершающий оператор */
-      expr = expr.replace(/ [+\-*/]$/, '');
-
       if (!expr) return;
 
       /* Безопасное вычисление через рекурсивный парсер (без eval/Function) */
       const evalResult = safeEval(expr);
-      const resultStr = String(evalResult);
+      const resultStr = String(Number(evalResult.toPrecision(12)));
 
       /* Добавляем в историю */
       setHistory((prev) => [
@@ -179,8 +176,9 @@ export default function ClassicCalculator() {
    */
   const handlePercent = useCallback(() => {
     try {
-      const current = parseFloat(expression);
+      const current = safeEval(expression);
       if (isNaN(current)) return;
+      setResult(''); setJustCalculated(false);
       const percentValue = current / 100;
       setExpression(String(percentValue));
     } catch {
@@ -192,6 +190,7 @@ export default function ClassicCalculator() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLElement && (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)))) return;
       /* Предотвращаем стандартную обработку клавиш калькулятора */
       if ('0123456789.'.includes(e.key)) {
         e.preventDefault();
@@ -253,8 +252,8 @@ export default function ClassicCalculator() {
               <div className="text-sm text-slate-300 break-all text-right w-full mb-1 min-h-[20px]">
                 {expression !== '0' ? expression : ''}
               </div>
-              <div className="text-3xl sm:text-4xl font-bold text-slate-800 break-all text-right w-full tracking-tight">
-                {result || expression}
+              <div data-testid="calc-display" className="text-3xl sm:text-4xl font-bold text-slate-800 break-all text-right w-full tracking-tight">
+                {justCalculated ? result || expression : expression}
               </div>
             </div>
 

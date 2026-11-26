@@ -20,8 +20,9 @@ import { t } from '../i18n';
 import { useLanguage } from '../hooks/useLanguage';
 import SeoContent from '../components/SeoContent';
 import SeoHead from '../components/SeoHead';
+import { numberValue } from '../lib/input';
 import { formatCurrency, formatNumber } from '../lib/format';
-import { useLoanCalculator, type PaymentType, type LoanResult } from '../hooks/useLoanCalculator';
+import { useLoanCalculator, type PaymentType } from '../hooks/useLoanCalculator';
 
 /* ==================== ГЛАВНЫЙ КОМПОНЕНТ ==================== */
 export default function MortgageCalculator() {
@@ -31,7 +32,6 @@ export default function MortgageCalculator() {
   const [paymentType, setPaymentType] = useState<PaymentType>('annuity');
   const [showSchedule, setShowSchedule] = useState(false);
   const [calculated, setCalculated] = useState(false);
-  const [result, setResult] = useState<LoanResult | null>(null);
   const lang = useLanguage();
 
   const { calculate } = useLoanCalculator({ loanAmount, interestRate, loanTerm, paymentType });
@@ -46,11 +46,11 @@ export default function MortgageCalculator() {
     setPaymentType('annuity');
     setShowSchedule(false);
     setCalculated(false);
-    setResult(null);
   };
 
+  const result = calculated ? calculate() : null;
+
   const handleCalculate = () => {
-    setResult(calculate());
     setCalculated(true);
   };
 
@@ -82,11 +82,11 @@ export default function MortgageCalculator() {
                 type="text"
                 inputMode="numeric"
                 value={loanAmount}
-                onChange={(e) => setLoanAmount(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setLoanAmount(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
               {loanAmount && (
-                <p className="mt-1.5 text-xs text-slate-300">{formatCurrency(parseFloat(loanAmount))}</p>
+                <p className="mt-1.5 text-xs text-slate-300">{formatCurrency(numberValue(loanAmount))}</p>
               )}
             </div>
 
@@ -97,7 +97,7 @@ export default function MortgageCalculator() {
                 type="text"
                 inputMode="decimal"
                 value={interestRate}
-                onChange={(e) => setInterestRate(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                onChange={(e) => setInterestRate(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
             </div>
@@ -109,7 +109,7 @@ export default function MortgageCalculator() {
                 type="text"
                 inputMode="numeric"
                 value={loanTerm}
-                onChange={(e) => setLoanTerm(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setLoanTerm(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
             </div>
@@ -181,7 +181,8 @@ export default function MortgageCalculator() {
           </div>
         </div>
 
-        {/* РЕЗУЛЬТАТЫ */}
+        {calculated && !result && <p role="alert" className="my-4 text-sm text-rose-700">{lang === 'ru' ? 'Проверьте значения: нужны допустимые числа и положительный срок. Отрицательные суммы и неполные числа не принимаются.' : 'Check the inputs: valid numbers and a positive term are required. Negative amounts and malformed numbers are rejected.'}</p>}
+      {/* РЕЗУЛЬТАТЫ */}
         <div className="flex-1">
           {calculated && result ? (
             <div className="space-y-4">

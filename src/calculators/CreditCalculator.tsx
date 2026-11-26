@@ -14,10 +14,11 @@
 import { useState } from 'react';
 import { t } from '../i18n';
 import { formatCurrency, formatNumber } from '../lib/format';
-import { useLoanCalculator, type PaymentType, type LoanResult } from '../hooks/useLoanCalculator';
+import { useLoanCalculator, type PaymentType } from '../hooks/useLoanCalculator';
 import { useLanguage } from '../hooks/useLanguage';
 import SeoContent from '../components/SeoContent';
 import SeoHead from '../components/SeoHead';
+import { numberValue } from '../lib/input';
 
 export default function CreditCalculator() {
   const lang = useLanguage();
@@ -29,10 +30,9 @@ export default function CreditCalculator() {
   const [commission, setCommission] = useState('');
   const [showSchedule, setShowSchedule] = useState(false);
   const [calculated, setCalculated] = useState(false);
-  const [result, setResult] = useState<LoanResult | null>(null);
 
-  const ins = parseFloat(insurance) || 0;
-  const comm = parseFloat(commission) || 0;
+  const ins = numberValue(insurance, 0);
+  const comm = numberValue(commission, 0);
 
   const { calculate } = useLoanCalculator({ loanAmount, interestRate, loanTerm, paymentType });
 
@@ -45,11 +45,11 @@ export default function CreditCalculator() {
     setCommission('');
     setShowSchedule(false);
     setCalculated(false);
-    setResult(null);
   };
 
+  const result = calculated && Number.isFinite(ins) && ins >= 0 && Number.isFinite(comm) && comm >= 0 ? calculate() : null;
+
   const handleCalculate = () => {
-    setResult(calculate());
     setCalculated(true);
   };
 
@@ -85,12 +85,12 @@ export default function CreditCalculator() {
                 type="text"
                 inputMode="numeric"
                 value={loanAmount}
-                onChange={(e) => setLoanAmount(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setLoanAmount(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
               {loanAmount && (
-                <p className="mt-1.5 text-xs text-slate-300">{formatCurrency(parseFloat(loanAmount))}</p>
+                <p className="mt-1.5 text-xs text-slate-300">{formatCurrency(numberValue(loanAmount))}</p>
               )}
             </div>
 
@@ -103,7 +103,7 @@ export default function CreditCalculator() {
                 type="text"
                 inputMode="decimal"
                 value={interestRate}
-                onChange={(e) => setInterestRate(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                onChange={(e) => setInterestRate(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -118,7 +118,7 @@ export default function CreditCalculator() {
                 type="text"
                 inputMode="numeric"
                 value={loanTerm}
-                onChange={(e) => setLoanTerm(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setLoanTerm(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -168,7 +168,7 @@ export default function CreditCalculator() {
                     type="text"
                     inputMode="numeric"
                     value={insurance}
-                    onChange={(e) => setInsurance(e.target.value.replace(/\D/g, ''))}
+                    onChange={(e) => setInsurance(e.target.value)}
                     placeholder="0"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
                   />
@@ -182,7 +182,7 @@ export default function CreditCalculator() {
                     type="text"
                     inputMode="numeric"
                     value={commission}
-                    onChange={(e) => setCommission(e.target.value.replace(/\D/g, ''))}
+                    onChange={(e) => setCommission(e.target.value)}
                     placeholder="0"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
                   />
@@ -208,7 +208,8 @@ export default function CreditCalculator() {
           </div>
         </div>
 
-        {/* РЕЗУЛЬТАТЫ */}
+        {calculated && !result && <p role="alert" className="my-4 text-sm text-rose-700">{lang === 'ru' ? 'Проверьте значения: нужны допустимые числа и положительный срок. Отрицательные суммы и неполные числа не принимаются.' : 'Check the inputs: valid numbers and a positive term are required. Negative amounts and malformed numbers are rejected.'}</p>}
+      {/* РЕЗУЛЬТАТЫ */}
         <div className="flex-1">
           {calculated && result ? (
             <div className="space-y-4">
