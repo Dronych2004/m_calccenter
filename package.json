@@ -12,7 +12,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check:seo": "node scripts/checkSeo.mjs"
+    "check:seo": "node scripts/checkSeo.mjs",
+    "test:browser": "node scripts/browserSmoke.mjs",
+    "verify": "npm run lint && npm test && npm run build && npm run test:browser"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

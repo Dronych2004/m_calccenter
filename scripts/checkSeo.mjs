@@ -14,6 +14,7 @@ for (const url of urls) {
   assert.equal(parsed.origin, 'https://calccenter.ru')
   assert(parsed.pathname === '/' || !parsed.pathname.endsWith('/'), `Trailing slash: ${url}`)
   const html = read(`dist/${parsed.pathname === '/' ? 'index' : parsed.pathname.slice(1)}.html`)
+  assert(!/https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?/.test(html), `Build-server origin leaked into HTML: ${url}`)
   const head = html.match(/<head[^>]*>([\s\S]*?)<\/head>/i)?.[1] || ''
   const canonicals = [...head.matchAll(/<link\b[^>]*rel="canonical"[^>]*>/g)]
   assert.equal(canonicals.length, 1, `Canonical count: ${url}`)

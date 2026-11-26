@@ -69,6 +69,16 @@ try {
       && document.querySelector('h1')
       && !document.querySelector('main')?.textContent.includes('Загрузка...'),
     { timeout: 30000 }, { expected: 'https://calccenter.ru' + route, notFound: route === '/404' })
+    // Vite inserts absolute modulepreload URLs at runtime. Never ship the
+    // temporary build-server origin in static HTML.
+    await page.evaluate(buildOrigin => {
+      document.querySelectorAll('link[rel="modulepreload"]').forEach(link => {
+        const url = new URL(link.href)
+        if (url.origin === buildOrigin) link.setAttribute('href', url.pathname + url.search)
+      })
+      // The inline counter loader creates this node; let it run once on the real page.
+      document.querySelectorAll('head script[src^="https://mc.yandex.ru/metrika/"]').forEach(script => script.remove())
+    }, origin)
     const html = await page.content()
     const output = route === '/' ? 'index.html' : route.slice(1) + '.html'
     writeFileSync(resolve(distDir, output), html)
