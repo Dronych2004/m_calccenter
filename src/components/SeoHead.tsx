@@ -16,17 +16,15 @@ interface SeoHeadProps {
   title: string;
   description: string;
   canonical?: string;
+  noindex?: boolean;
 }
 
-export default function SeoHead({ title, description, canonical }: SeoHeadProps) {
+export default function SeoHead({ title, description, canonical, noindex = false }: SeoHeadProps) {
   const location = useLocation();
   // Canonical — всегда без trailing slash (корень — "/").
   // Нормализуем и явный prop, и путь из URL, защищаясь от случайного слэша в коде.
-  const raw = canonical || location.pathname;
-  const canonicalUrl =
-    raw === '/' || raw === SITE_URL || raw === `${SITE_URL}/`
-      ? `${SITE_URL}/`
-      : raw.replace(/\/+$/, '');
+  const path = new URL(canonical || location.pathname, SITE_URL).pathname;
+  const canonicalUrl = `${SITE_URL}${path.replace(/\/+$/, '') || '/'}`;
 
   // Сообщаем prerenderer что <head> обновлён и HTML можно захватывать.
   // Даём 50мс на_commit Helmet'а в DOM (react-helmet-async батчит обновления в useEffect).
@@ -41,7 +39,8 @@ export default function SeoHead({ title, description, canonical }: SeoHeadProps)
     <Helmet>
       <title>{title}</title>
       <meta name="description" content={description} />
-      <link rel="canonical" href={canonicalUrl} />
+      {!noindex && <link rel="canonical" href={canonicalUrl} />}
+      <meta name="robots" content={noindex ? 'noindex, follow' : 'index, follow'} />
       <meta property="og:title" content={title} />
       <meta property="og:description" content={description} />
       <meta property="og:url" content={canonicalUrl} />

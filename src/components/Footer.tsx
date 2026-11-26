@@ -1,6 +1,8 @@
 /**
  * Футер — светлая тема
  */
+import { Link } from 'react-router-dom';
+import { categories } from '../data/calculators';
 import { useState } from 'react';
 import { t } from '../i18n';
 import { useLanguage } from '../hooks/useLanguage';
@@ -9,12 +11,26 @@ import { CalcIcon } from './Icons';
 export default function Footer() {
   const [showPrivacy, setShowPrivacy] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
-  useLanguage();
+  const lang = useLanguage();
 
   return (
     <>
       <footer className="border-t border-slate-200 bg-white shadow-[0_-1px_20px_rgba(99,102,241,0.06)]">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 py-10">
+          <nav aria-label={lang === 'ru' ? 'Все калькуляторы' : 'All calculators'} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-6 mb-8">
+            {categories.map(category => (
+              <div key={category.id}>
+                <h2 className="text-sm font-semibold text-slate-700 mb-2">{lang === 'ru' ? category.titleRu : category.titleEn}</h2>
+                <ul className="space-y-2">
+                  {category.calculators.map(calculator => (
+                    <li key={calculator.path}>
+                      <Link to={calculator.path} className="text-xs text-slate-500 hover:text-indigo-600">{lang === 'ru' ? calculator.titleRu : calculator.titleEn}</Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </nav>
           <div className="flex flex-col items-center gap-5 text-center">
             <div className="flex items-center gap-2">
               <div className="relative flex h-7 w-7 items-center justify-center rounded-lg bg-linear-to-br from-indigo-500 to-violet-500 shadow-sm shadow-indigo-500/20">

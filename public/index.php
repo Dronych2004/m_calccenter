@@ -12,7 +12,7 @@ if ($uri === '/') {
 // Restrict lookup to a single safe route segment; never read arbitrary paths.
 if (is_string($uri) && preg_match('~^/[a-z0-9-]+$~D', $uri)) {
     $page = __DIR__ . $uri . '.html';
-    if (is_file($page)) {
+    if ($uri !== '/404' && is_file($page)) {
         readfile($page);
         exit;
     }
@@ -20,4 +20,4 @@ if (is_string($uri) && preg_match('~^/[a-z0-9-]+$~D', $uri)) {
 
 // React displays the not-found page; the HTTP status must also be 404.
 http_response_code(404);
-readfile(__DIR__ . '/index.html');
+readfile(__DIR__ . '/404.html');

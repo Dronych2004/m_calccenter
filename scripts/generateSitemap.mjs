@@ -4,15 +4,14 @@
  *
  * Canonical URL — без trailing slash (совпадает с .htaccess и SeoHead).
  */
-import { writeFileSync, readFileSync } from 'fs'
+import { writeFileSync } from 'fs'
 import { resolve } from 'path'
 import { fileURLToPath } from 'url'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 const hostname = 'https://calccenter.ru'
 
-// Дата последнего изменения — при каждой сборке
-const today = new Date().toISOString().split('T')[0]
+// Omit lastmod until actual per-page content modification dates are tracked.
 
 // Маршруты с приоритетами (все без trailing slash)
 const pages = [
@@ -44,7 +43,6 @@ const pages = [
 function urlEntry(loc, changefreq, priority) {
   return `  <url>
     <loc>${loc}</loc>
-    <lastmod>${today}</lastmod>
     <changefreq>${changefreq}</changefreq>
     <priority>${priority}</priority>
   </url>`
@@ -61,4 +59,4 @@ ${entries.join('\n')}
 
 const outputPath = resolve(__dirname, '../dist/sitemap.xml')
 writeFileSync(outputPath, sitemap)
-console.log(`Sitemap generated: ${entries.length} URLs (lastmod: ${today})`)
+console.log(`Sitemap generated: ${entries.length} URLs`)

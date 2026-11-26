@@ -29,6 +29,7 @@ const routes = [
   '/country-codes',
   '/region-codes',
   '/unit-converter',
+  '/404',
 ]
 
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.html': 'text/html; charset=utf-8' }
@@ -61,7 +62,13 @@ try {
   page.on('request', request => request.url().startsWith(origin) || request.url().startsWith('data:') ? request.continue() : request.abort())
   for (const route of routes) {
     await page.goto(origin + route, { waitUntil: 'networkidle0', timeout: 60000 })
-    await page.waitForFunction(expected => document.querySelector('link[rel="canonical"]')?.href === expected && document.querySelector('h1') && !document.querySelector('main')?.textContent.includes('Загрузка...'), { timeout: 30000 }, 'https://calccenter.ru' + route)
+    await page.waitForFunction(({ expected, notFound }) =>
+      (notFound
+        ? document.querySelector('meta[name="robots"]')?.content === 'noindex, follow'
+        : document.querySelector('link[rel="canonical"]')?.href === expected)
+      && document.querySelector('h1')
+      && !document.querySelector('main')?.textContent.includes('Загрузка...'),
+    { timeout: 30000 }, { expected: 'https://calccenter.ru' + route, notFound: route === '/404' })
     const html = await page.content()
     const output = route === '/' ? 'index.html' : route.slice(1) + '.html'
     writeFileSync(resolve(distDir, output), html)
