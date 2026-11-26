@@ -2,6 +2,7 @@ import VerifiedTool, { type ToolField } from '../components/VerifiedTool';
 import { useLanguage } from '../hooks/useLanguage';
 import { numeric, personalCustoms, commercialCustoms, vehicleAgeBand } from '../lib/regulated';
 import { todayLocal } from '../lib/input';
+import { m1Utilization } from '../lib/vehicleTariffs';
 
 export default function CustomsCalculator() {
  const ru = useLanguage() === 'ru';
@@ -15,14 +16,20 @@ export default function CustomsCalculator() {
   { key: 'duty', label: ru ? 'Рассчитанная по ТН ВЭД пошлина, ₽' : 'Duty determined by tariff code, RUB', initial: '', show: v => v.mode === 'commercial' },
   { key: 'excise', label: ru ? 'Акциз по действующей ставке, ₽' : 'Applicable excise, RUB', initial: '', show: v => v.mode === 'commercial' },
   { key: 'fee', label: ru ? 'Таможенный сбор за оформление, ₽' : 'Clearance fee, RUB', initial: '0', hint: ru ? '0 означает, что эта статья не включена в оценку. Тариф сбора определяется отдельно.' : '0 excludes this item from the estimate.' },
-  { key: 'util', label: ru ? 'Утилизационный сбор, ₽' : 'Utilization fee, RUB', initial: '0', hint: ru ? 'Введите отдельно рассчитанный сбор; 0 не означает освобождение от уплаты.' : 'Enter the separately calculated fee; 0 does not establish an exemption.' },
+  { key: 'utilMode', label: ru ? 'Утильсбор в итоговой сумме' : 'Utilization fee in total', initial: 'manual', type: 'select', options: [['manual',ru?'Ввести известный сбор':'Enter known fee'],['auto',ru?'Рассчитать M1 с ДВС автоматически (личный ввоз, 2026)':'Calculate M1 ICE automatically (personal import, 2026)']], show:v=>v.mode==='personal' },
+  { key: 'utilPower', label: ru ? 'Мощность ДВС, л.с. (M1)' : 'ICE power, metric HP (M1)', initial:'', show:v=>v.mode==='personal'&&v.utilMode==='auto' },
+  { key: 'utilDate', label: ru ? 'Дата расчёта / уплаты утильсбора' : 'Utilization fee assessment / payment date', initial:todayLocal(), type:'date', show:v=>v.mode==='personal'&&v.utilMode==='auto' },
+  { key: 'utilEligible', label: ru ? 'Условия сноски 7 для личного ввоза подтверждены' : 'Footnote 7 personal-import conditions confirmed', initial:'no', type:'select', options:[['no',ru?'Не подтверждено':'Not confirmed'],['yes',ru?'Да, подтверждено':'Yes, confirmed']], show:v=>v.mode==='personal'&&v.utilMode==='auto', hint:ru?'Включая регистрацию на плательщика, ограничения повторного ввоза и отчуждения в течение 12 месяцев.':'Including registration in payer name and 12-month repeat-import / resale restrictions.' },
+  { key: 'util', label: ru ? 'Утилизационный сбор, ₽' : 'Utilization fee, RUB', initial: '0', show:v=>v.mode==='commercial'||v.utilMode!=='auto', hint: ru ? 'Введите отдельно рассчитанный сбор; 0 не означает освобождение от уплаты.' : 'Enter the separately calculated fee; 0 does not establish an exemption.' },
  ];
  return <VerifiedTool path="/customs" title={ru ? 'Калькулятор растаможки автомобиля' : 'Car Customs Calculator'} description={ru ? 'Единые ставки для личного ввоза автомобиля с ДВС или расчёт НДС 22% по известным таможенным платежам.' : 'Personal ICE-car import rates, or 22% VAT on known customs charges.'} fields={fields} compute={v => {
   const cost = numeric(v.cost, 0.01), eur = numeric(v.eur, 0.0001);
-  const fee = numeric(v.fee), util = numeric(v.util);
+  const fee = numeric(v.fee), util = v.mode==='personal'&&v.utilMode==='auto'
+   ? m1Utilization({engine:'ice',personal:true,eligible:v.utilEligible==='yes',cc:numeric(v.cc,1,20000),power:numeric(v.utilPower,0.01,10000),unit:'hp',manufacture:v.manufacture,assessed:v.utilDate}).total
+   : numeric(v.util);
   if (v.mode === 'personal') {
    const result = personalCustoms(cost, numeric(v.cc, 1, 20000), vehicleAgeBand(v.manufacture, v.imported), eur);
-   return [{key:'duty', label: ru ? 'Единый таможенный платёж' : 'Unified customs payment', value:result.dutyRUB,unit:'₽'}, {key:'eur', label:ru ? 'Единый платёж в евро' : 'Unified payment in EUR',value:result.dutyEUR,unit:'€'}, {key:'total',label:ru ? 'Итого с введёнными сборами' : 'Total including entered fees',value:result.dutyRUB+fee+util,unit:'₽'}];
+   return [{key:'duty', label: ru ? 'Единый таможенный платёж' : 'Unified customs payment', value:result.dutyRUB,unit:'₽'}, {key:'eur', label:ru ? 'Единый платёж в евро' : 'Unified payment in EUR',value:result.dutyEUR,unit:'€'}, {key:'util',label:ru?'Утилизационный сбор в итоге':'Utilization fee included',value:util,unit:'₽'}, {key:'total',label:ru ? 'Итого с указанными сборами' : 'Total including specified fees',value:result.dutyRUB+fee+util,unit:'₽'}];
   }
   const duty=numeric(v.duty),excise=numeric(v.excise), result=commercialCustoms(cost*eur,duty,excise);
   return [{key:'duty',label:ru?'Пошлина':'Duty',value:duty,unit:'₽'},{key:'vat',label:ru?'НДС 22% с базы, включая пошлину и акциз':'VAT 22% including duty and excise',value:result.vat,unit:'₽'},{key:'total',label:ru?'Итого платежей с введёнными сборами':'Total charges including entered fees',value:result.total+fee+util,unit:'₽'}];

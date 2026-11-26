@@ -3,7 +3,7 @@ import SeoHead from './SeoHead';
 import SeoContent from './SeoContent';
 import { useLanguage } from '../hooks/useLanguage';
 export type Values = Record<string, string>;
-export interface ToolField { key: string; label: string; initial: string; type?: 'date' | 'text' | 'textarea' | 'select'; options?: [string, string][]; show?: (values: Values) => boolean; hint?: string }
+export interface ToolField { key: string; label: string; initial: string; type?: 'date' | 'text' | 'textarea' | 'select'; options?: [string, string][] | ((values: Values) => [string, string][]); clearOnChange?: string[]; show?: (values: Values) => boolean; hint?: string }
 export interface ToolRow { key: string; label: string; value: number; unit?: string; digits?: number }
 export default function VerifiedTool({ path, title, description, fields, compute, notes, sources }: {
   path: string; title: string; description: string; fields: ToolField[];
@@ -24,7 +24,7 @@ export default function VerifiedTool({ path, title, description, fields, compute
     <h1 className="text-3xl font-bold text-slate-800 mb-4">{title}</h1><p className="text-sm text-slate-600 mb-6">{description}</p>
     <form className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7 space-y-5" noValidate onSubmit={event => { event.preventDefault(); setSubmitted(true); }}>
       {fields.filter(field => !field.show || field.show(values)).map(field => <label key={field.key} className="block text-sm font-medium text-slate-700">{field.label}
-        {field.type === 'select' ? <select data-field={field.key} className={inputClass} value={values[field.key]} onChange={event => setValues({ ...values, [field.key]: event.target.value })}>{field.options?.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+        {field.type === 'select' ? <select data-field={field.key} className={inputClass} value={values[field.key]} onChange={event => setValues({ ...values, ...Object.fromEntries((field.clearOnChange ?? []).map(key => [key, ''])), [field.key]: event.target.value })}>{(typeof field.options === 'function' ? field.options(values) : field.options)?.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
           : field.type === 'textarea' ? <textarea data-field={field.key} className={inputClass} value={values[field.key]} onChange={event => setValues({ ...values, [field.key]: event.target.value })} />
           : <input data-field={field.key} className={inputClass} type={field.type === 'date' ? 'date' : 'text'} inputMode={field.type === 'date' ? undefined : 'decimal'} value={values[field.key]} onChange={event => setValues({ ...values, [field.key]: event.target.value })} />}
         {field.hint && <span className="mt-1 block text-xs font-normal text-slate-600">{field.hint}</span>}

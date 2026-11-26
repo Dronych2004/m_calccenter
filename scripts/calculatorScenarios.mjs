@@ -39,17 +39,26 @@ export async function calculatorScenario(page, path, { click, fill }) {
   await field('cost','10000');await field('eur','100');await field('cc','1500');
   // Date controls are set through native input events, independent of OS date format.
   await setDates(page,{manufacture:'2022-01-01',imported:'2026-01-01'});await click('Рассчитать');assert.equal(await result('duty'),255000);
+  await select('utilMode','auto');await field('utilPower','150');await select('utilEligible','yes');await setDates(page,{utilDate:'2026-01-01'});assert.equal(await result('util'),5200);assert.equal(await result('total'),260200);
   await select('mode','commercial');await field('cost','10000');await field('duty','100000');await field('excise','50000');assert.equal(await result('vat'),253000);
  }else if(path==='/util-fee'){
+  await select('purpose','personal');
   await setDates(page,{manufacture:'2025-01-01',imported:'2026-01-01'});await field('cc','2000');await field('hp','150');await select('eligible','yes');await click('Рассчитать');assert.equal(await result('fee'),3400);
-  await field('hp','161');await page.waitForSelector('[role=alert]');assert.equal(await page.$$eval('[data-testid=tool-fee]',els=>els.length),0);
+  await select('eligible','no');await page.waitForSelector('[role=alert]');assert.equal(await page.$$eval('[data-testid=tool-fee]',els=>els.length),0);await select('eligible','yes');await field('hp','161');
+  await select('mode','auto');await select('purpose','personal');assert.equal(await result('fee'),900000);assert.equal(await result('coefficient'),45);
+  await select('engine','electric');await select('unit','kw');await field('hp','58.84');assert.equal(await result('fee'),3400);
+  await field('hp','58.85');assert.equal(await result('fee'),991200);
+  await select('purpose','general');await field('hp','58.84');assert.equal(await result('fee'),800800);
  }else if(path==='/penalty'){
   await select('legal','yes');await field('debt','100000');await setDates(page,{due:'2025-12-31',paid:'2026-04-10'});await field('rate','3');await click('Рассчитать');assert.equal(await result('days'),100);assert.equal(await result('penalty'),1600);
  }else if(path==='/vacation'){
   await setDates(page,{hire:'2026-01-01',end:'2026-11-30'});await field('daily','1000');await click('Рассчитать');assert.equal(await result('earned'),28);assert.equal(await result('compensation'),28000);
  }else if(path==='/osago'){
-  await field('base','5000');await field('kt','1.8');await select('kbm','1');await field('hp','100');await field('drivers','35 10');await click('Рассчитать');assert.equal(await result('total'),9306);
+  await select('region','82');await select('locality','82');await select('kbm','1');await field('hp','100');await field('drivers','35 10');await click('Рассчитать');assert.equal(await result('min'),2603.82);assert.equal(await result('max'),16127.3);assert.equal(await result('kt'),1.8);
+  await select('pricing','exact');await field('base','5000');assert.equal(await result('total'),9306);
   await select('limited','no');assert.equal(await result('total'),31284);
+  await select('region','60');await page.waitForSelector('[role=alert]');assert.equal(await page.$eval('[data-field=locality]',el=>el.value),'');
+  await select('locality','60.4');assert.equal(await result('kt'),2.34);
  }
 }
 async function setDates(page,values){for(const [key,value] of Object.entries(values))await page.$eval(`[data-field="${key}"]`,(el,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))},value)}
