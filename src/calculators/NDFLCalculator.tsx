@@ -1,706 +1,141 @@
-/**
- * Калькулятор НДФЛ (Налог на доходы физических лиц)
- *
- * Рассчитывает:
- * - Сумму налога для разных видов дохода
- * - Прогрессивную шкалу (13% / 15%)
- * - Ставку 35% для призов/выигрышей
- * - Вычеты на детей и инвалидность
- *
- * Виды дохода и ставки (НК РФ, ст. 224):
- *   Зарплата, аренда, продажа имущества, ЦБ, дивиденды, вклады → 13% / 15%
- *   Призы/выигрыши → 35% (без прогрессивной шкалы)
- *   СВО-выплаты → 13% / 15% (по основной ставке)
- *
- * Стандартные вычеты (ст. 218 НК РФ):
- *   - 1 400 ₽/мес на 1-го и 2-го ребёнка
- *   - 3 000 ₽/мес на 3-го и далее
- *   - 12 000 ₽/мес на ребёнка-инвалида
- *   - 500 ₽/мес для инвалидов I и II группы
- *   Лимит дохода для вычетов на детей: 350 000 ₽/год
- *
- * Примечание:
- *   Вычеты на детей и инвалидность применяются только к основной ставке (13%/15%),
- *   не к 35%. Для 35% вычеты не предусмотрены.
- */
-import { useState, useCallback } from 'react';
+import { useMemo, useState } from 'react';
 import { useLanguage } from '../hooks/useLanguage';
 import { formatCurrency } from '../lib/format';
-import SeoContent from '../components/SeoContent';
 import SeoHead from '../components/SeoHead';
+import SeoContent from '../components/SeoContent';
+import { calculateNDFL, INCOME_TYPES, parseTaxNumber, type ChildDeduction, type ChildOrder, type IncomeType } from '../lib/ndfl';
 
-/* ==================== ТИПЫ ==================== */
+const field = 'w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500';
+const panel = 'rounded-2xl border border-slate-200 bg-white p-5 sm:p-7 shadow-sm';
+type FormChild = ChildDeduction & { id: number };
 
-/* Вид дохода — ключи для объекта INCOME_TYPES */
-type IncomeType = 'salary' | 'svo' | 'property' | 'rental' | 'securities' | 'dividends' | 'deposits' | 'prize' | 'ad_prize' | 'custom';
-
-/* Период дохода */
-type IncomePeriod = 'monthly' | 'yearly';
-
-/* Типы вычетов на детей */
-type ChildDeductionType = 'first' | 'second' | 'third' | 'disabled';
-
-/* Интерфейс ребёнка для вычета */
-interface Child {
-  id: string;
-  type: ChildDeductionType;
-}
-
-/* Описание вида дохода */
-interface IncomeTypeInfo {
-  labelRu: string;
-  labelEn: string;
-  /* Ставка: number — фиксированная, null — прогрессивная шкала */
-  rate: number | null;
-  /* Можно ли применять вычеты к этому виду дохода */
-  allowsDeductions: boolean;
-}
-
-/* Интерфейс результата расчёта */
-interface NDFLResult {
-  grossIncome: number;
-  totalDeduction: number;
-  taxableBase: number;
-  taxAmount: number;
-  netIncome: number;
-  effectiveRate: number;
-  childDeduction: number;
-  standardDeduction: number;
-  monthlyGross: number;
-  monthlyTax: number;
-  monthlyNet: number;
-  monthlyDeduction: number;
-  appliedRate: number; /* Какая ставка была применена (%) */
-}
-
-/* ==================== КОНСТАНТЫ ==================== */
-
-/* Порог прогрессивной шкалы (₽/год) */
-const TAX_THRESHOLD = 5_000_000;
-
-/* Стандартные вычеты на детей (₽/мес) — ст. 218 НК РФ */
-const CHILD_DEDUCTIONS: Record<ChildDeductionType, number> = {
-  first: 1400,
-  second: 1400,
-  third: 3000,
-  disabled: 12000,
-};
-
-/* Лимит дохода для вычетов на детей (₽/год) */
-const CHILD_DEDUCTION_LIMIT = 350_000;
-
-/* Виды дохода с описаниями и ставками */
-const INCOME_TYPES: Record<IncomeType, IncomeTypeInfo> = {
-  salary: {
-    labelRu: 'Заработная плата',
-    labelEn: 'Salary / wages',
-    rate: null, /* Прогрессивная шкала: 13% / 15% */
-    allowsDeductions: true,
-  },
-  svo: {
-    labelRu: 'Выплаты, связанные с СВО',
-    labelEn: 'Payments related to SMO',
-    rate: null, /* Прогрессивная шкала: 13% / 15% */
-    allowsDeductions: true,
-  },
-  property: {
-    labelRu: 'Доход с продажи имущества',
-    labelEn: 'Income from property sale',
-    rate: null, /* Прогрессивная шкала: 13% / 15% */
-    allowsDeductions: false, /* Вычеты на детей не применяются */
-  },
-  rental: {
-    labelRu: 'Доход с аренды',
-    labelEn: 'Rental income',
-    rate: null, /* Прогрессивная шкала: 13% / 15% */
-    allowsDeductions: false,
-  },
-  securities: {
-    labelRu: 'Доход по операциям с ценными бумагами',
-    labelEn: 'Securities income',
-    rate: null, /* Прогрессивная шкала: 13% / 15% */
-    allowsDeductions: false,
-  },
-  dividends: {
-    labelRu: 'Дивиденды',
-    labelEn: 'Dividends',
-    rate: null, /* Прогрессивная шкала: 13% / 15% */
-    allowsDeductions: false,
-  },
-  deposits: {
-    labelRu: 'Проценты по вкладам',
-    labelEn: 'Deposit interest',
-    rate: null, /* Прогрессивная шкала: 13% / 15% */
-    allowsDeductions: false,
-  },
-  prize: {
-    labelRu: 'Приз / выигрыш',
-    labelEn: 'Prize / winnings',
-    rate: 35, /* Фиксированная ставка 35% */
-    allowsDeductions: false,
-  },
-  ad_prize: {
-    labelRu: 'Приз / выигрыш в мероприятии рекламного характера',
-    labelEn: 'Prize in promotional event',
-    rate: 35, /* Фиксированная ставка 35% */
-    allowsDeductions: false,
-  },
-  custom: {
-    labelRu: 'Указать ставку вручную',
-    labelEn: 'Set rate manually',
-    rate: 0, /* Задаётся пользователем */
-    allowsDeductions: false,
-  },
-};
-
-/* ==================== ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ==================== */
-
-function generateId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-}
-
-/**
- * Рассчитывает годовую сумму вычета на детей
- * с учётом лимита дохода 350 000 ₽/год
- */
-function calcChildDeductionYearly(children: Child[], annualIncome: number): number {
-  if (annualIncome <= 0 || children.length === 0) return 0;
-
-  let totalMonthly = 0;
-  for (const child of children) {
-    totalMonthly += CHILD_DEDUCTIONS[child.type];
-  }
-
-  /* Считаем месяц за месяцем, пока накопленный доход ≤ лимита */
-  const monthlyIncome = annualIncome / 12;
-  let applicableMonths = 0;
-  let cumulative = 0;
-
-  for (let m = 0; m < 12; m++) {
-    cumulative += monthlyIncome;
-    if (cumulative <= CHILD_DEDUCTION_LIMIT) {
-      applicableMonths++;
-    } else {
-      break;
-    }
-  }
-
-  return totalMonthly * applicableMonths;
-}
-
-/* ==================== ГЛАВНЫЙ КОМПОНЕНТ ==================== */
 export default function NDFLCalculator() {
-  /* Вид дохода */
-  const [incomeType, setIncomeType] = useState<IncomeType>('salary');
-
-  /* Период дохода */
-  const [period, setPeriod] = useState<IncomePeriod>('monthly');
-
-  /* Сумма дохода */
-  const [income, setIncome] = useState('');
-
-  /* Пользовательская ставка (только для типа 'custom') */
-  const [customRate, setCustomRate] = useState('13');
-
-  /* Стандартный вычет (инвалидность) */
-  const [hasDisability, setHasDisability] = useState(false);
-
-  /* Список детей для вычета */
-  const [children, setChildren] = useState<Child[]>([]);
-
-  /* Флаг расчёта */
-  const [calculated, setCalculated] = useState(false);
-  const [result, setResult] = useState<NDFLResult | null>(null);
-
   const lang = useLanguage();
-
-  /* Текущая информация о виде дохода */
-  const currentType = INCOME_TYPES[incomeType];
-
-  /* Определяем, применять ли прогрессивную шкалу */
-  const useProgressiveScale = currentType.rate === null;
-
-  /* Определяем, применять ли вычеты */
-  const canApplyDeductions = currentType.allowsDeductions;
-
-  /* ==================== ОБРАБОТКА СОБЫТИЙ ==================== */
-
-  const addChild = () => {
-    const type: ChildDeductionType =
-      children.length === 0 ? 'first'
-        : children.length === 1 ? 'second'
-          : 'third';
-    setChildren([...children, { id: generateId(), type }]);
+  const ru = lang === 'ru';
+  const [incomeType, setIncomeType] = useState<IncomeType>('salary');
+  const [period, setPeriod] = useState<'monthly' | 'yearly'>('monthly');
+  const [income, setIncome] = useState('');
+  const [customRate, setCustomRate] = useState('13');
+  const [personalDeduction, setPersonalDeduction] = useState<0 | 500 | 3000>(0);
+  const [children, setChildren] = useState<FormChild[]>([]);
+  const [nextChildId, setNextChildId] = useState(1);
+  const [submitted, setSubmitted] = useState(false);
+  const info = INCOME_TYPES[incomeType];
+  const amount = parseTaxNumber(income);
+  const rate = parseTaxNumber(customRate);
+  const valid = amount !== null && (incomeType !== 'custom' || (rate !== null && rate <= 100));
+  // The displayed result always follows the current inputs, never a previous form snapshot.
+  const result = useMemo(() => valid ? calculateNDFL({ income: amount!, period, incomeType, customRate: incomeType === 'custom' ? rate! : 13, personalDeduction, children }) : null,
+    [valid, amount, period, incomeType, rate, personalDeduction, children]);
+  const updateChild = (id: number, patch: Partial<ChildDeduction>) => setChildren(items => items.map(child => child.id === id ? { ...child, ...patch } : child));
+  const reset = () => {
+    setIncomeType('salary'); setPeriod('monthly'); setIncome(''); setCustomRate('13');
+    setPersonalDeduction(0); setChildren([]); setNextChildId(1); setSubmitted(false);
   };
-
-  const removeChild = (id: string) => {
-    setChildren(children.filter((c) => c.id !== id));
-  };
-
-  const updateChildType = (id: string, type: ChildDeductionType) => {
-    setChildren(children.map((c) => (c.id === id ? { ...c, type } : c)));
-  };
-
-  /* ==================== ВЫЧИСЛЕНИЯ ==================== */
-
-  const calculate = useCallback((): NDFLResult | null => {
-    const val = parseFloat(income);
-    if (!val || val <= 0) return null;
-
-    const annualIncome = period === 'monthly' ? val * 12 : val;
-
-    /**
-     * Вычеты применяются ТОЛЬКО к основной ставке (13%/15%)
-     * и ТОЛЬКО для видов дохода, где allowsDeductions = true
-     */
-    let childDeduction = 0;
-    let standardDeduction = 0;
-    let totalDeduction = 0;
-
-    if (canApplyDeductions) {
-      childDeduction = calcChildDeductionYearly(children, annualIncome);
-      standardDeduction = hasDisability ? 500 * 12 : 0;
-      totalDeduction = childDeduction + standardDeduction;
-    }
-
-    /* Налоговая база */
-    const taxableBase = Math.max(0, annualIncome - totalDeduction);
-
-    /* Определяем ставку и считаем налог */
-    let taxAmount: number;
-    let appliedRate: number;
-
-    if (useProgressiveScale) {
-      /**
-       * Прогрессивная шкала (ст. 224 НК РФ):
-       * 13% до 5 млн, 15% сверх
-       */
-      if (taxableBase <= TAX_THRESHOLD) {
-        taxAmount = taxableBase * 0.13;
-        appliedRate = 13;
-      } else {
-        taxAmount = TAX_THRESHOLD * 0.13 + (taxableBase - TAX_THRESHOLD) * 0.15;
-        appliedRate = 15;
-      }
-    } else {
-      /* Фиксированная ставка (35% для призов или пользовательская) */
-      const rate = incomeType === 'custom' ? parseFloat(customRate) || 0 : currentType.rate!;
-      taxAmount = taxableBase * (rate / 100);
-      appliedRate = rate;
-    }
-
-    const netIncome = annualIncome - taxAmount;
-    const effectiveRate = annualIncome > 0 ? (taxAmount / annualIncome) * 100 : 0;
-
-    return {
-      grossIncome: annualIncome,
-      totalDeduction,
-      taxableBase,
-      taxAmount,
-      netIncome,
-      effectiveRate,
-      childDeduction,
-      standardDeduction,
-      monthlyGross: annualIncome / 12,
-      monthlyTax: taxAmount / 12,
-      monthlyNet: netIncome / 12,
-      monthlyDeduction: totalDeduction / 12,
-      appliedRate,
-    };
-  }, [income, period, hasDisability, children, incomeType, customRate, canApplyDeductions, useProgressiveScale, currentType]);
-
-  const handleCalculate = () => {
-    setResult(calculate());
-    setCalculated(true);
-  };
-
-  const handleReset = () => {
-    setIncomeType('salary');
-    setPeriod('monthly');
-    setIncome('');
-    setCustomRate('13');
-    setHasDisability(false);
-    setChildren([]);
-    setCalculated(false);
-    setResult(null);
-  };
-
-  /* ==================== РЕНДЕР ==================== */
+  const baseNote = ru
+    ? incomeType === 'property' ? 'Введите налоговую базу после подтверждённых расходов или имущественного вычета и проверки освобождения по сроку владения, а не полную цену продажи.'
+      : incomeType === 'securities' ? 'Введите готовую налоговую базу с учётом подтверждённых расходов, убытков и применимых освобождений. Стоимость продажи бумаг не равна налоговой базе.'
+      : incomeType === 'deposits' ? 'Введите только облагаемые проценты после необлагаемого лимита по ст. 214.2 НК РФ. Сумму вклада вводить не нужно. Необлагаемый лимит калькулятор не определяет.'
+      : incomeType === 'svo' ? 'Введите только облагаемую базу по п. 6.1 ст. 210 НК РФ после применимых вычетов. Освобождённые выплаты участникам СВО сюда не входят.'
+      : incomeType === 'ad_prize' ? 'Введите облагаемую стоимость рекламных призов после неиспользованного годового освобождения до 4 000 ₽ по п. 28 ст. 217 НК РФ. Обычная лотерея — другой вид дохода.'
+      : incomeType === 'prize' ? 'Введите готовую облагаемую базу по лотерее. Налоговый агент определяет её по правилам 2026 года. Ставка рекламных призов 35% к обычной лотерее не применяется.'
+      : incomeType === 'custom' ? 'Ручная ставка применяется ко всей введённой налоговой базе. Стандартные вычеты автоматически не применяются.' : ''
+    : info.preparedBase ? 'Enter the taxable base after applicable expenses, deductions and exemptions, not the full proceeds. Exemptions are not determined automatically.' : '';
 
   return (
-    <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 animate-fade-in overflow-hidden">
-      <SeoHead
-        title={lang === 'ru' ? 'Калькулятор НДФЛ онлайн — бесплатно | CalcCenter' : 'Income Tax Calculator Online — Free | CalcCenter'}
-        description={lang === 'ru'
-          ? 'Бесплатный онлайн калькулятор НДФЛ (13%/15%). Рассчитайте подоходный налог с учётом вычетов на детей.'
-          : 'Free online income tax calculator (13%/15%). Calculate income tax with child deductions.'}
-        canonical="https://calccenter.ru/ndfl"
-      />
-      {/* Заголовок */}
-      <div className="text-center mb-8">
-        <h1 className="text-3xl sm:text-4xl font-bold text-slate-800 mb-2 tracking-tight">
-          {lang === 'ru' ? 'Калькулятор НДФЛ' : 'Income Tax Calculator'}
-        </h1>
-        <p className="text-sm text-slate-400">
-          {lang === 'ru'
-            ? 'Рассчитайте НДФЛ с вашего дохода с учётом прогрессивной шкалы налогообложения'
-            : 'Calculate income tax with progressive taxation scale'}
-        </p>
+    <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10">
+      <SeoHead title={ru ? 'Калькулятор НДФЛ 2026 — налог и зарплата на руки | CalcCenter' : 'Russian Income Tax Calculator 2026 | CalcCenter'}
+        description={ru ? 'Рассчитайте НДФЛ в 2026 году: шкала 13–22%, налог с зарплаты, сумма на руки и стандартные вычеты на детей с лимитом 450 000 ₽.' : 'Calculate Russian resident income tax for 2026, progressive rates, net salary and standard child deductions.'}
+        canonical="https://calccenter.ru/ndfl" />
+      <div className="text-center mb-7">
+        <h1 className="text-3xl sm:text-4xl font-bold text-slate-800 mb-3">{ru ? 'Калькулятор НДФЛ 2026' : 'Income Tax Calculator 2026'}</h1>
+        <p className="text-sm text-slate-600">{ru ? 'Расчёт для налоговых резидентов РФ за календарный 2026 год.' : 'For Russian tax residents, calendar year 2026.'}</p>
       </div>
-
-      {/* ФОРМА */}
-      <div className="bg-white rounded-2xl border border-slate-100 p-6 sm:p-8 shadow-sm">
-        {/* Вид дохода */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-6">
-          <label className="text-sm font-medium text-slate-600 sm:w-52 shrink-0">
-            {lang === 'ru' ? 'Вид дохода' : 'Income type'}
-          </label>
-          <select
-            value={incomeType}
-            onChange={(e) => setIncomeType(e.target.value as IncomeType)}
-            className="flex-1 max-w-md rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
-          >
-            {(Object.keys(INCOME_TYPES) as IncomeType[]).map((key) => (
-              <option key={key} value={key}>
-                {lang === 'ru' ? INCOME_TYPES[key].labelRu : INCOME_TYPES[key].labelEn}
-              </option>
-            ))}
+      <form className={panel + ' space-y-5'} onSubmit={event => { event.preventDefault(); setSubmitted(true); }} noValidate>
+        <label className="block text-sm font-medium text-slate-700">{ru ? 'Вид дохода' : 'Income type'}
+          <select className={field + ' mt-2'} value={incomeType} onChange={event => setIncomeType(event.target.value as IncomeType)}>
+            {Object.entries(INCOME_TYPES).map(([key, item]) => <option key={key} value={key}>{ru ? item.ru : item.en}</option>)}
           </select>
-        </div>
-
-        {/* Подсказка по ставке */}
-        <div className="mb-6 bg-slate-50 rounded-xl px-4 py-3">
-          <p className="text-xs text-slate-400">
-            {useProgressiveScale
-              ? (lang === 'ru'
-                ? 'Прогрессивная шкала: 13% до 5 000 000 ₽/год, 15% сверх. Вычеты применяются.'
-                : 'Progressive scale: 13% up to 5,000,000 ₽/year, 15% above. Deductions apply.')
-              : (lang === 'ru'
-                ? `Фиксированная ставка: ${incomeType === 'custom' ? customRate : currentType.rate}%${
-                    !canApplyDeductions ? '. Вычеты не применяются.' : ''
-                  }`
-                : `Fixed rate: ${incomeType === 'custom' ? customRate : currentType.rate}%${
-                    !canApplyDeductions ? '. No deductions apply.' : ''}`)}
-          </p>
-        </div>
-
-        {/* Пользовательская ставка (только для типа 'custom') */}
-        {incomeType === 'custom' && (
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-6">
-            <label className="text-sm font-medium text-slate-600 sm:w-52 shrink-0">
-              {lang === 'ru' ? 'Ставка НДФЛ' : 'Tax rate'}
-            </label>
-            <div className="flex items-center gap-2 flex-1 max-w-xs">
-              <input
-                type="text"
-                inputMode="decimal"
-                value={customRate}
-                onChange={(e) => setCustomRate(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
-                placeholder="13"
-                className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
-              />
-              <span className="text-sm text-slate-400">%</span>
-            </div>
-          </div>
-        )}
-
-        {/* Период дохода */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-6">
-          <label className="text-sm font-medium text-slate-600 sm:w-52 shrink-0">
-            {lang === 'ru' ? 'Получаю доход' : 'Income period'}
-          </label>
-          <div className="flex gap-2">
-            <button
-              onClick={() => setPeriod('monthly')}
-              className={`flex-1 rounded-xl px-4 py-3 text-sm font-semibold transition-all ${
-                period === 'monthly'
-                  ? 'bg-indigo-500 text-white shadow-md shadow-indigo-500/25'
-                  : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
-              }`}
-            >
-              {lang === 'ru' ? 'Ежемесячно' : 'Monthly'}
-            </button>
-            <button
-              onClick={() => setPeriod('yearly')}
-              className={`flex-1 rounded-xl px-4 py-3 text-sm font-semibold transition-all ${
-                period === 'yearly'
-                  ? 'bg-indigo-500 text-white shadow-md shadow-indigo-500/25'
-                  : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
-              }`}
-            >
-              {lang === 'ru' ? 'Ежегодно' : 'Yearly'}
-            </button>
-          </div>
-        </div>
-
-        {/* Сумма дохода */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-6">
-          <label className="text-sm font-medium text-slate-600 sm:w-52 shrink-0">
-            {lang === 'ru' ? 'Доход' : 'Income'}
-          </label>
-          <div className="flex items-center gap-2 flex-1 max-w-xs">
-            <input
-              type="text"
-              inputMode="decimal"
-              value={income}
-              onChange={(e) => setIncome(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
-              placeholder="0"
-              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
-            />
-            <span className="text-sm text-slate-400">₽/{period === 'monthly' ? 'мес' : 'год'}</span>
-          </div>
-        </div>
-
-        {/* Налоговый вычет — только для видов с allowsDeductions */}
-        {canApplyDeductions && (
-          <>
-            {/* Стандартный вычет — инвалидность */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-6">
-              <label className="text-sm font-medium text-slate-600 sm:w-52 shrink-0">
-                <span className="flex items-center gap-1.5">
-                  {lang === 'ru' ? 'Налоговый вычет' : 'Tax deduction'}
-                  <span
-                    className="text-slate-300"
-                    title={lang === 'ru'
-                      ? 'Инвалиды I и II группы: 500 ₽/мес (ст. 218 НК РФ)'
-                      : 'Disability I and II groups: 500 ₽/month (Art. 218 Tax Code)'}
-                  >
-                    ⓘ
-                  </span>
-                </span>
-              </label>
-              <label className="flex items-center gap-2.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={hasDisability}
-                  onChange={(e) => setHasDisability(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-300 text-indigo-500 focus:ring-indigo-500"
-                />
-                <span className="text-sm text-slate-700">
-                  {lang === 'ru' ? 'Инвалид I или II группы' : 'Disability group I or II'}
-                </span>
-              </label>
-            </div>
-
-            {/* Вычеты на детей */}
-            <div className="mb-8">
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-3">
-                <label className="text-sm font-medium text-slate-600 sm:w-52 shrink-0">
-                  <span className="flex items-center gap-1.5">
-                    {lang === 'ru' ? 'Вычеты на детей' : 'Child deductions'}
-                    <span
-                      className="text-slate-300"
-                      title={lang === 'ru'
-                        ? '1 400 ₽/мес — 1-й и 2-й, 3 000 ₽/мес — 3-й+, 12 000 ₽/мес — инвалид. Лимит: 350 000 ₽/год'
-                        : '1,400 ₽/mo — 1st/2nd, 3,000 ₽/mo — 3rd+, 12,000 ₽/mo — disabled. Limit: 350,000 ₽/year'}
-                    >
-                      ⓘ
-                    </span>
-                  </span>
-                </label>
-                <button
-                  onClick={addChild}
-                  className="text-sm font-medium text-indigo-500 hover:text-indigo-700 transition-colors"
-                >
-                  + {lang === 'ru' ? 'Добавить ребёнка' : 'Add child'}
-                </button>
-              </div>
-
-              {children.length > 0 && (
-                <div className="space-y-2">
-                  {children.map((child, index) => (
-                    <div key={child.id} className="flex items-center gap-2">
-                      <span className="text-xs text-slate-400 w-6">#{index + 1}</span>
-                      <select
-                        value={child.type}
-                        onChange={(e) => updateChildType(child.id, e.target.value as ChildDeductionType)}
-                        className="flex-1 max-w-xs rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
-                      >
-                        <option value="first">
-                          {lang === 'ru' ? '1-й или 2-й ребёнок — 1 400 ₽/мес' : '1st or 2nd child — 1,400 ₽/mo'}
-                        </option>
-                        <option value="second">
-                          {lang === 'ru' ? '1-й или 2-й ребёнок — 1 400 ₽/мес' : '1st or 2nd child — 1,400 ₽/mo'}
-                        </option>
-                        <option value="third">
-                          {lang === 'ru' ? '3-й и далее — 3 000 ₽/мес' : '3rd and more — 3,000 ₽/mo'}
-                        </option>
-                        <option value="disabled">
-                          {lang === 'ru' ? 'Ребёнок-инвалид — 12 000 ₽/мес' : 'Disabled child — 12,000 ₽/mo'}
-                        </option>
-                      </select>
-                      <button
-                        onClick={() => removeChild(child.id)}
-                        className="w-7 h-7 rounded-lg bg-rose-50 text-rose-400 hover:bg-rose-100 hover:text-rose-600 flex items-center justify-center transition-all text-xs"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </>
-        )}
-
-        {/* Кнопки */}
-        <div className="flex gap-3">
-          <button
-            onClick={handleCalculate}
-            className="flex-1 rounded-xl bg-indigo-500 px-4 py-3 text-sm font-semibold text-white shadow-md shadow-indigo-500/25 hover:bg-indigo-600 active:scale-[0.98] transition-all"
-          >
-            {lang === 'ru' ? 'РАССЧИТАТЬ' : 'CALCULATE'}
-          </button>
-          <button
-            onClick={handleReset}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-700 hover:border-slate-300 transition-all"
-          >
-            {lang === 'ru' ? 'Сбросить' : 'Reset'}
-          </button>
-        </div>
-      </div>
-
-      {/* РЕЗУЛЬТАТЫ */}
-      {calculated && result ? (
-        <div className="mt-6 space-y-4 animate-fade-in">
-          {/* Итого на руки — главная карточка */}
-          <div className="bg-linear-to-br from-emerald-500 to-teal-500 rounded-2xl p-6 text-white shadow-lg shadow-emerald-500/20">
-            <p className="text-sm font-medium text-white/70 mb-1">
-              {lang === 'ru' ? 'Итого на руки' : 'Net income'}
-            </p>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="text-center">
-                <p className="text-xs text-white/50 mb-1">{lang === 'ru' ? 'за месяц' : 'per month'}</p>
-                <p className="text-3xl sm:text-4xl font-extrabold tracking-tight">
-                  {formatCurrency(result.monthlyNet)}
-                </p>
-              </div>
-              <div className="text-center">
-                <p className="text-xs text-white/50 mb-1">{lang === 'ru' ? 'за год' : 'per year'}</p>
-                <p className="text-3xl sm:text-4xl font-extrabold tracking-tight">
-                  {formatCurrency(result.netIncome)}
-                </p>
-              </div>
-            </div>
-            <p className="text-sm text-white/60 mt-3 text-center">
-              {lang === 'ru'
-                ? `${lang === 'ru' ? INCOME_TYPES[incomeType].labelRu : INCOME_TYPES[incomeType].labelEn} — ставка ${result.appliedRate}%`
-                : `${INCOME_TYPES[incomeType].labelEn} — rate ${result.appliedRate}%`}
-            </p>
-          </div>
-
-          {/* Сумма НДФЛ */}
-          <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-            <p className="text-xs text-slate-400 mb-1">
-              {lang === 'ru' ? 'Сумма НДФЛ' : 'Income tax'}
-            </p>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <p className="text-[11px] text-slate-400 mb-0.5">{lang === 'ru' ? 'за месяц' : 'per month'}</p>
-                <p className="text-xl font-bold text-rose-500">{formatCurrency(result.monthlyTax)}</p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-400 mb-0.5">{lang === 'ru' ? 'за год' : 'per year'}</p>
-                <p className="text-xl font-bold text-rose-500">{formatCurrency(result.taxAmount)}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Доход до вычетов */}
-          <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-            <p className="text-xs text-slate-400 mb-1">
-              {lang === 'ru' ? 'Доход до вычета НДФЛ' : 'Gross income'}
-            </p>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <p className="text-[11px] text-slate-400 mb-0.5">{lang === 'ru' ? 'за месяц' : 'per month'}</p>
-                <p className="text-xl font-bold text-slate-800">{formatCurrency(result.monthlyGross)}</p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-400 mb-0.5">{lang === 'ru' ? 'за год' : 'per year'}</p>
-                <p className="text-xl font-bold text-slate-800">{formatCurrency(result.grossIncome)}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Налоговая база */}
-          <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-            <p className="text-xs text-slate-400 mb-1">{lang === 'ru' ? 'Налоговая база' : 'Taxable base'}</p>
-            <p className="text-xl font-bold text-indigo-600">{formatCurrency(result.taxableBase)}</p>
-          </div>
-
-          {/* Детали вычетов (если есть) */}
-          {result.totalDeduction > 0 && (
-            <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-              <p className="text-sm font-semibold text-slate-700 mb-3">
-                {lang === 'ru' ? 'Применённые вычеты' : 'Applied deductions'}
-              </p>
-              <div className="space-y-2.5">
-                {result.standardDeduction > 0 && (
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-slate-500">{lang === 'ru' ? 'Стандартный (инвалидность)' : 'Standard (disability)'}</span>
-                    <span className="font-semibold text-emerald-600">−{formatCurrency(result.standardDeduction)}</span>
-                  </div>
-                )}
-                {result.childDeduction > 0 && (
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-slate-500">{lang === 'ru' ? 'На детей' : 'Child deduction'}</span>
-                    <span className="font-semibold text-emerald-600">−{formatCurrency(result.childDeduction)}</span>
-                  </div>
-                )}
-                <div className="border-t border-slate-100 pt-2 flex items-center justify-between text-sm">
-                  <span className="text-slate-500">{lang === 'ru' ? 'Итого вычетов' : 'Total deductions'}</span>
-                  <span className="font-bold text-emerald-600">−{formatCurrency(result.totalDeduction)}</span>
-                </div>
-              </div>
-            </div>
+        </label>
+        <div className="rounded-xl bg-indigo-50 p-4 text-sm text-indigo-900">
+          {incomeType === 'custom' ? (ru ? 'Ручная ставка: от 0 до 100%.' : 'Custom rate: 0 to 100%.') : (
+            <p>{ru ? 'Шкала для выбранного дохода: ' : 'Rates for the selected income: '}{info.scale.map(band => band.rate + '%').join(' / ')}.</p>
           )}
-
-          {/* Ставки НДФЛ — таблица */}
-          <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm">
-            <p className="text-sm font-semibold text-slate-700 mb-3">
-              {lang === 'ru' ? 'Ставки НДФЛ (ст. 224 НК РФ)' : 'Tax rates (Art. 224 Tax Code)'}
-            </p>
-            <div className="space-y-2">
-              {[
-                { rate: '13%', descRu: 'Зарплата, аренда, продажа имущества, ЦБ, дивиденды, вклады (до 5 млн ₽/год)', descEn: 'Salary, rental, property, securities, dividends, deposits (up to 5M ₽/yr)' },
-                { rate: '15%', descRu: 'То же, свыше 5 000 000 ₽/год', descEn: 'Same, over 5,000,000 ₽/year' },
-                { rate: '35%', descRu: 'Призы, выигрыши, рекламные мероприятия', descEn: 'Prizes, winnings, promotional events' },
-              ].map((item) => (
-                <div key={item.rate} className="flex items-center justify-between text-sm">
-                  <span className="text-slate-500">{lang === 'ru' ? item.descRu : item.descEn}</span>
-                  <span className="font-semibold text-slate-700">{item.rate}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Примечание */}
-          <div className="bg-amber-50 rounded-2xl border border-amber-200 p-4">
-            <p className="text-xs text-amber-700">
-              {lang === 'ru'
-                ? '⚠️ Расчёт приблизительный. Реальная сумма НДФЛ зависит от вычетов, льгот и налогового периода. Обратитесь к бухгалтеру или в ФНС.'
-                : '⚠️ Estimate only. Actual tax depends on deductions, benefits and tax period. Consult an accountant or FTS.'}
-            </p>
-          </div>
+          {baseNote && <p className="mt-2">{baseNote}</p>}
         </div>
-      ) : (
-        <div className="mt-6 bg-white rounded-2xl border border-dashed border-slate-200 p-12 text-center">
-          <div className="text-slate-300 mb-3">
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="mx-auto">
-              <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" strokeLinecap="round" strokeLinejoin="round"/>
-              <path d="M14 2v6h6M8 13h8M8 17h8M8 9h2" strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-          </div>
-          <p className="text-sm text-slate-300">
-            {lang === 'ru'
-              ? 'Выберите вид дохода, введите сумму и нажмите «Рассчитать»'
-              : 'Select income type, enter amount and press «Calculate»'}
-          </p>
+        <label className="block text-sm font-medium text-slate-700">{ru ? 'Период введённой суммы' : 'Amount period'}
+          <select className={field + ' mt-2'} value={period} onChange={event => setPeriod(event.target.value as 'monthly' | 'yearly')}>
+            <option value="monthly">{ru ? 'За месяц — одинаковый доход все 12 месяцев' : 'Monthly — equal income in all 12 months'}</option>
+            <option value="yearly">{ru ? 'За весь 2026 год' : 'Full year 2026'}</option>
+          </select>
+        </label>
+        <label className="block text-sm font-medium text-slate-700">{info.preparedBase ? (ru ? 'Налоговая база, ₽' : 'Taxable base, RUB') : (ru ? 'Доход до вычета НДФЛ, ₽' : 'Gross income, RUB')}
+          <input className={field + ' mt-2'} inputMode="decimal" value={income} onChange={event => setIncome(event.target.value)} placeholder="100 000" aria-invalid={submitted && amount === null} aria-describedby="ndfl-assumptions" />
+        </label>
+        {incomeType === 'custom' && <label className="block text-sm font-medium text-slate-700">{ru ? 'Ставка, %' : 'Rate, %'}
+          <input className={field + ' mt-2'} inputMode="decimal" value={customRate} onChange={event => setCustomRate(event.target.value)} aria-invalid={submitted && (rate === null || rate > 100)} />
+        </label>}
+        <p id="ndfl-assumptions" className="text-sm text-slate-600">{ru ? 'Одна выбранная категория дохода. Для детских вычетов годовая сумма распределяется поровну на 12 месяцев; право на вычет предполагается действующим весь год. При переменных доходах, нескольких источниках и изменении права на вычет помесячный расчёт будет другим.' : 'One income category only. Child deductions assume equal income in all 12 months and eligibility throughout the year. Variable income, multiple sources and eligibility changes require a monthly calculation.'}</p>
+        {info.deductions && <fieldset className="border-t border-slate-200 pt-5 space-y-4">
+          <legend className="font-semibold text-slate-800">{ru ? 'Стандартные вычеты' : 'Standard deductions'}</legend>
+          <label className="block text-sm text-slate-700">{ru ? 'Личный стандартный вычет — при подтверждённом праве' : 'Personal deduction — confirmed eligibility required'}
+            <select className={field + ' mt-2'} value={personalDeduction} onChange={event => setPersonalDeduction(Number(event.target.value) as 0 | 500 | 3000)}>
+              <option value="0">{ru ? 'Нет' : 'None'}</option>
+              <option value="500">{ru ? '500 ₽/мес — пп. 2 п. 1 ст. 218 НК РФ' : '500 RUB/month — Art. 218.1.2'}</option>
+              <option value="3000">{ru ? '3 000 ₽/мес — пп. 1 п. 1 ст. 218 НК РФ' : '3,000 RUB/month — Art. 218.1.1'}</option>
+            </select>
+          </label>
+          <p className="text-sm text-slate-600">{ru ? 'Дети: 1 400 ₽ на первого, 2 800 ₽ на второго, 6 000 ₽ на третьего и последующих. Дополнительно 12 000 ₽ при инвалидности. Вычет действует по месяц, в котором доход с начала года не превысил 450 000 ₽. Очерёдность укажите с учётом всех детей, включая старших, на которых вычет уже не положен.' : 'Children: 1,400 / 2,800 / 6,000 RUB by birth order, plus 12,000 RUB for disability. Available until cumulative income exceeds 450,000 RUB. Include older children when determining birth order.'}</p>
+          {children.map((child, index) => <div key={child.id} className="rounded-xl border border-slate-200 p-3 space-y-3">
+            <label className="block text-sm text-slate-700">{ru ? `Ребёнок ${index + 1}: очерёдность` : `Child ${index + 1}: birth order`}
+              <select className={field + ' mt-1'} value={child.order} onChange={event => updateChild(child.id, { order: event.target.value as ChildOrder })}>
+                <option value="first">{ru ? 'Первый — 1 400 ₽/мес' : 'First — 1,400 RUB/month'}</option>
+                <option value="second">{ru ? 'Второй — 2 800 ₽/мес' : 'Second — 2,800 RUB/month'}</option>
+                <option value="third">{ru ? 'Третий и последующие — 6 000 ₽/мес' : 'Third or later — 6,000 RUB/month'}</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={child.disabled} onChange={event => updateChild(child.id, { disabled: event.target.checked })} />{ru ? 'Есть право на дополнительный вычет по инвалидности ребёнка' : 'Eligible for the additional child disability deduction'}</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={child.double} onChange={event => updateChild(child.id, { double: event.target.checked })} />{ru ? 'Есть подтверждённое право на двойной вычет' : 'Confirmed eligibility for a double deduction'}</label>
+            <button type="button" className="text-sm text-rose-700" onClick={() => setChildren(items => items.filter(item => item.id !== child.id))}>{ru ? 'Удалить ребёнка' : 'Remove child'}</button>
+          </div>)}
+          <button type="button" className="text-sm font-semibold text-indigo-700" onClick={() => { setChildren(items => [...items, { id: nextChildId, order: items.length === 0 ? 'first' : items.length === 1 ? 'second' : 'third', disabled: false, double: false }]); setNextChildId(value => value + 1); }}>{ru ? '+ Добавить ребёнка' : '+ Add child'}</button>
+        </fieldset>}
+        {submitted && !valid && <p role="alert" className="text-sm text-rose-700">{ru ? 'Введите неотрицательную сумму до 1 трлн ₽, не более двух знаков после запятой. Ручная ставка — от 0 до 100%. Проверьте разделители и лишние символы.' : 'Enter a non-negative amount up to 1 trillion RUB, at most two decimal places. Custom rate must be between 0 and 100%.'}</p>}
+        <div className="flex gap-3"><button type="submit" className="flex-1 rounded-xl bg-indigo-600 px-4 py-3 font-semibold text-white">{ru ? 'Рассчитать' : 'Calculate'}</button><button type="button" onClick={reset} className="rounded-xl border border-slate-300 px-4 py-3 text-slate-700">{ru ? 'Сбросить' : 'Reset'}</button></div>
+      </form>
+      {submitted && valid && result && <section className="mt-6 space-y-4" aria-label={ru ? 'Результат расчёта' : 'Calculation result'} aria-live="polite">
+        <div className={panel + ' bg-emerald-50'}>
+          <h2 className="text-xl font-bold text-slate-800">{ru ? 'Результат за 2026 год' : 'Full-year 2026 result'}</h2>
+          <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {[
+              [ru ? 'НДФЛ за год' : 'Annual tax', result.taxAmount, 'ndfl-tax'],
+              [info.preparedBase ? (ru ? 'Введённая база после налога' : 'Entered base after tax') : (ru ? 'Доход на руки за год' : 'Annual net income'), result.netIncome, 'ndfl-net'],
+              [ru ? 'НДФЛ в среднем за месяц' : 'Average monthly tax', result.taxAmount / 12, 'ndfl-monthly-tax'],
+              [ru ? 'После налога в среднем за месяц' : 'Average monthly amount after tax', result.netIncome / 12, 'ndfl-monthly-net'],
+              [ru ? 'Применённые стандартные вычеты за год' : 'Applied annual standard deductions', result.totalDeduction, 'ndfl-deductions'],
+              [ru ? 'Налоговая база за год' : 'Annual taxable base', result.taxableBase, 'ndfl-base'],
+            ].map(([label, value, id]) => <div key={String(id)}><dt className="text-sm text-slate-600">{label}</dt><dd data-testid={id} className="text-xl sm:text-2xl font-bold text-slate-800 break-words">{formatCurrency(Number(value), 2)}</dd></div>)}
+          </dl>
+          <p className="mt-4 text-sm text-slate-600">{ru ? `Эффективная ставка: ${result.effectiveRate.toFixed(2)}%.` : `Effective rate: ${result.effectiveRate.toFixed(2)}%.`} {info.deductions && (ru ? `Месяцев права на детский вычет по лимиту: ${result.eligibleMonths}.` : `Months within child deduction income limit: ${result.eligibleMonths}.`)}</p>
+          <p className="mt-2 text-sm text-slate-600">{ru ? 'Месячные значения — средние за год, а не удержание в конкретном месяце. Итоговый налог округлён до полных рублей. Для готовой базы остаток не равен полным поступлениям от продажи или выигрыша.' : 'Monthly figures are annual averages, not actual monthly withholding. Final tax is rounded to whole rubles. For a prepared base, the remainder is not the full sale or prize proceeds.'}</p>
         </div>
-      )}
-
-      <SeoContent title={lang === 'ru' ? 'О НДФЛ' : 'About Income Tax Calculator'} description={lang === 'ru' ? 'Калькулятор НДФЛ (налога на доходы физических лиц) рассчитывает сумму подоходного налога и вычетов. В России стандартная ставка НДФЛ — 13%, для доходов свыше 5 млн ₽ в год — 15%.\n\nКалькулятор учитывает налоговые вычеты: стандартный (на детей), социальный (на обучение, лечение) и имущественный (на покупку жилья).\n\nВведите ваш ежемесячный доход и выберите applicable вычеты.' : 'The NDFL calculator calculates personal income tax and deductions. In Russia, the standard rate is 13%, over 5 million ₽ — 15%.'} formula={{ title: 'Формула НДФЛ', text: 'НДФЛ = (Доход − Вычеты) × 13%' }} faq={[{ q: lang === 'ru' ? 'Кто имеет право на вычет по НДФЛ?' : 'Who is entitled to NDFL deductions?', a: 'Родители несовершеннолетних детей, лица на обучение/лечение, покупатели жилья.' }]} />
+        <div className={panel}>
+          <h2 className="font-semibold text-slate-800 mb-3">{ru ? 'Распределение базы по ставкам' : 'Taxable base by bracket'}</h2>
+          {result.parts.length === 0 ? <p>{ru ? 'Облагаемая база равна нулю.' : 'The taxable base is zero.'}</p> : <ul className="space-y-2 text-sm text-slate-700">{result.parts.map(part => <li key={part.rate}>{formatCurrency(part.base, 2)} × {part.rate}% = {formatCurrency(part.tax, 2)}</li>)}</ul>}
+        </div>
+      </section>}
+      <div className="mt-6 text-sm text-slate-600 space-y-2">
+        <p>{ru ? 'Социальные, имущественные, инвестиционные вычеты и автоматическое определение необлагаемых сумм в этот расчёт не входят. Доходы разных налоговых баз не суммируются. Для специальных категорий вводится уже подготовленная база после применимых вычетов.' : 'Social, property and investment deductions and automatic exemptions are outside this calculation. Different tax bases are not combined. Special categories use a prepared taxable base.'}</p>
+        <p>{ru ? 'Правила и условия: ' : 'Rules and eligibility: '}<a className="text-indigo-700 underline" href="https://www.nalog.gov.ru/nu/">{ru ? 'шкалы НДФЛ ФНС' : 'FTS tax brackets'}</a>{' · '}<a className="text-indigo-700 underline" href="https://www.nalog.gov.ru/rn77/fl/interest/tax_deduction/fl_deti/">{ru ? 'вычеты на детей' : 'child deductions'}</a></p>
+      </div>
+      <SeoContent title={ru ? 'Как рассчитать НДФЛ в 2026 году' : 'How to calculate income tax in 2026'}
+        description={ru ? 'Для зарплаты и доходов от аренды применяется прогрессивная шкала: 13% до 2,4 млн ₽, 15% от 2,4 до 5 млн ₽, 18% от 5 до 20 млн ₽, 20% от 20 до 50 млн ₽ и 22% сверх 50 млн ₽ за год. Повышенная ставка применяется только к превышению соответствующего порога.\n\nДля пассивных доходов, включая дивиденды и облагаемые проценты по вкладам, действует шкала 13% до 2,4 млн ₽ и 15% сверх. Для облагаемых специальных выплат по п. 6.1 ст. 210 НК РФ порог двухступенчатой шкалы — 5 млн ₽. Освобождённые выплаты не включаются.\n\nПример: зарплата 100 000 ₽ ежемесячно без вычетов — 1 200 000 ₽ за год, НДФЛ 156 000 ₽, на руки 1 044 000 ₽ за год и в среднем 87 000 ₽ за месяц. При доходе 6 млн ₽ за год без вычетов налог по основной шкале составит 882 000 ₽.' : 'For salary and rental income, rates of 13%, 15%, 18%, 20% and 22% apply progressively at annual thresholds of 2.4, 5, 20 and 50 million RUB. Higher rates apply only to the portion above each threshold. Passive income uses 13% and 15% with a 2.4 million RUB threshold. Eligible special payments use a 5 million RUB threshold.'}
+        formula={{ title: ru ? 'Формула' : 'Formula', text: ru ? 'НДФЛ = сумма налога по каждой ступени после применимых вычетов. Доход на руки = доход до налога − НДФЛ.' : 'Tax = sum of tax across brackets after applicable deductions. Net income = gross income minus tax.' }}
+        faq={[
+          { q: ru ? 'Вся зарплата облагается по повышенной ставке?' : 'Does the higher rate apply to all income?', a: ru ? 'Нет. Каждая ставка применяется только к своей части годовой налоговой базы.' : 'No. Each rate applies only to the portion in that bracket.' },
+          { q: ru ? 'Как действует лимит вычета на детей?' : 'How does the child deduction limit work?', a: ru ? 'С месяца, когда доход с начала года превысит 450 000 ₽, детский вычет не применяется. Доход ровно 450 000 ₽ ещё позволяет применить вычет.' : 'The deduction stops in the month cumulative income exceeds 450,000 RUB. Exactly 450,000 RUB remains eligible.' },
+          { q: ru ? 'Можно ли вводить цену продажи квартиры или сумму вклада?' : 'Can I enter the full property price or bank deposit?', a: ru ? 'Нет. Для продажи имущества и процентов по вкладам нужна готовая облагаемая база после применимых расходов, вычетов и освобождений. Калькулятор не определяет её автоматически.' : 'No. Enter the prepared taxable base after applicable expenses, deductions and exemptions.' },
+        ]} />
     </div>
   );
 }

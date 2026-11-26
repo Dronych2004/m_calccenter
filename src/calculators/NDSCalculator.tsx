@@ -13,19 +13,21 @@
  *   Цена без НДС = Цена с НДС / (1 + Ставка / 100)
  *   НДС (из суммы) = Цена с НДС − Цена без НДС
  *
- * Ставки НДС (2024+):
- *   20% — основная ставка
- *   10% — продовольствие, детские товары, медицинские, sáchи
+ * Ставки НДС (2026):
+ *   22% — основная ставка
+ *   10% — продовольствие, детские товары, медицинские товары, книги
  *   5%  — спецрежим (МСП, доходы)
  *   0%  — экспорт, международные перевозки
  *   Без НДС — некоторые категории (МСП на УСН до лимита)
  */
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { t } from '../i18n';
 import { useLanguage } from '../hooks/useLanguage';
 import { formatCurrency } from '../lib/format';
 import SeoContent from '../components/SeoContent';
 import SeoHead from '../components/SeoHead';
+import { calculateVAT } from '../lib/vat';
+import { parseTaxNumber } from '../lib/ndfl';
 
 /* ==================== ТИПЫ ==================== */
 
@@ -33,7 +35,7 @@ import SeoHead from '../components/SeoHead';
 type CalcMode = 'add' | 'extract';
 
 /* Ставки НДС */
-type NDSType = '20' | '10' | '5' | '0' | 'none';
+type NDSType = '22' | '20' | '7' | '10' | '5' | '0' | 'none';
 
 /* Интерфейс результата */
 interface NDSResult {
@@ -47,9 +49,11 @@ interface NDSResult {
 
 /* Ставки НДС с описаниями */
 const NDS_RATES: { value: NDSType; rate: number; labelRu: string; labelEn: string }[] = [
-  { value: '20', rate: 20, labelRu: '20% — основная ставка', labelEn: '20% — standard rate' },
+  { value: '22', rate: 22, labelRu: '22% — основная ставка с 2026 года', labelEn: '22% — standard rate from 2026' },
+  { value: '20', rate: 20, labelRu: '20% — для операций прошлых периодов', labelEn: '20% — earlier periods' },
+  { value: '7', rate: 7, labelRu: '7% — специальная ставка при УСН', labelEn: '7% — simplified taxation' },
   { value: '10', rate: 10, labelRu: '10% — льготная (продовольствие, дети, книги)', labelEn: '10% — reduced (food, children, books)' },
-  { value: '5', rate: 5, labelRu: '5% — спецрежим (МСП)', labelEn: '5% — special regime (SME)' },
+  { value: '5', rate: 5, labelRu: '5% — специальная ставка при УСН', labelEn: '5% — simplified taxation' },
   { value: '0', rate: 0, labelRu: '0% — экспорт, международные перевозки', labelEn: '0% — export, international transport' },
   { value: 'none', rate: 0, labelRu: 'Без НДС — освобождение', labelEn: 'No VAT — exemption' },
 ];
@@ -63,11 +67,11 @@ export default function NDSCalculator() {
   const [amount, setAmount] = useState('');
 
   /* Ставка НДС */
-  const [ndsType, setNdsType] = useState<NDSType>('20');
+  const [ndsType, setNdsType] = useState<NDSType>('22');
 
   /* Флаг расчёта */
   const [calculated, setCalculated] = useState(false);
-  const [result, setResult] = useState<NDSResult | null>(null);
+
 
   const lang = useLanguage();
 
@@ -78,77 +82,16 @@ export default function NDSCalculator() {
    * - mode='add': к цене без НДС прибавляем НДС → получаем цену с НДС
    * - mode='extract': из цены с НДС извлекаем НДС → получаем цену без НДС
    */
-  const calculate = useCallback((): NDSResult | null => {
-    const val = parseFloat(amount);
-    if (!val || val <= 0) return null;
+  const amountValue = parseTaxNumber(amount);
+  const selectedRate = NDS_RATES.find(entry => entry.value === ndsType)!.rate;
+  const result: NDSResult | null = amountValue === null ? null : calculateVAT(amountValue, selectedRate, mode);
+  const handleCalculate = () => setCalculated(true);
 
-    /* Находим ставку по выбранному типу */
-    const rateEntry = NDS_RATES.find((r) => r.value === ndsType);
-    if (!rateEntry) return null;
-    const rate = rateEntry.rate;
-
-    /* Если ставка 0% или "Без НДС" — НДС нет */
-    if (rate === 0) {
-      return {
-        priceWithoutNDS: val,
-        ndsAmount: 0,
-        priceWithNDS: val,
-        rate: 0,
-      };
-    }
-
-    /* Коэффициент НДС: 1 + rate/100 */
-    const ndsFactor = 1 + rate / 100;
-
-    if (mode === 'add') {
-      /**
-       * Режим "Прибавить НДС":
-       * Цена без НДС = val
-       * НДС = val × rate / 100
-       * Цена с НДС = val × ndsFactor
-       */
-      const ndsAmount = val * (rate / 100);
-      const priceWithNDS = val * ndsFactor;
-
-      return {
-        priceWithoutNDS: val,
-        ndsAmount,
-        priceWithNDS,
-        rate,
-      };
-    } else {
-      /**
-       * Режим "Извлечь НДС":
-       * Цена с НДС = val
-       * Цена без НДС = val / ndsFactor
-       * НДС = val − (val / ndsFactor)
-       */
-      const priceWithoutNDS = val / ndsFactor;
-      const ndsAmount = val - priceWithoutNDS;
-
-      return {
-        priceWithoutNDS,
-        ndsAmount,
-        priceWithNDS: val,
-        rate,
-      };
-    }
-  }, [amount, ndsType, mode]);
-
-  const handleCalculate = () => {
-    setResult(calculate());
-    setCalculated(true);
-  };
-
-  /**
-   * Сброс всех полей
-   */
   const handleReset = () => {
     setMode('add');
     setAmount('');
-    setNdsType('20');
+    setNdsType('22');
     setCalculated(false);
-    setResult(null);
   };
 
   /* ==================== РЕНДЕР ==================== */
@@ -158,8 +101,8 @@ export default function NDSCalculator() {
       <SeoHead
         title={lang === 'ru' ? 'Калькулятор НДС онлайн — бесплатно | CalcCenter' : 'VAT Calculator Online — Free | CalcCenter'}
         description={lang === 'ru'
-          ? 'Бесплатный онлайн калькулятор НДС. Прибавление и извлечение НДС по ставкам 20%, 10%, 5%, 0%.'
-          : 'Free online VAT calculator. Add and extract VAT at rates of 20%, 10%, 5%, 0%.'}
+          ? 'Бесплатный онлайн калькулятор НДС. Прибавление и извлечение НДС по ставкам 22%, 20%, 10%, 7%, 5%, 0%.'
+          : 'Free online VAT calculator. Add and extract VAT at rates of 22%, 20%, 10%, 7%, 5%, 0%.'}
         canonical="https://calccenter.ru/nds"
       />
       {/* Заголовок */}
@@ -228,7 +171,7 @@ export default function NDSCalculator() {
               type="text"
               inputMode="decimal"
               value={amount}
-              onChange={(e) => setAmount(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+              onChange={(e) => setAmount(e.target.value)}
               placeholder="0"
               className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
             />
@@ -275,6 +218,8 @@ export default function NDSCalculator() {
         </div>
       </div>
 
+      {calculated && !result && <p role="alert" className="mt-4 text-sm text-rose-700">{lang === 'ru' ? 'Введите неотрицательную сумму до 1 трлн ₽ с точностью до копеек.' : 'Enter a non-negative amount up to 1 trillion RUB, with at most two decimal places.'}</p>}
+      <p className="mt-4 text-sm text-slate-600">{lang === 'ru' ? 'Для операций с 2026 года основная ставка — 22%. Ставка 20% сохранена для прошлых периодов. Право на пониженную ставку или освобождение проверяется отдельно.' : 'The standard rate from 2026 is 22%. The 20% option is for earlier periods. Eligibility for reduced rates and exemptions must be checked separately.'} <a className="underline text-indigo-700" href="https://www.nalog.gov.ru/rn77/TAXATION/TAXES/NDS/">ФНС</a></p>
       {/* РЕЗУЛЬТАТЫ */}
       {calculated && result ? (
         <div className="mt-6 space-y-4 animate-fade-in">
@@ -366,7 +311,9 @@ export default function NDSCalculator() {
             </p>
             <div className="space-y-2">
               {[
-                { rate: '20%', descRu: 'Основная ставка', descEn: 'Standard rate' },
+                { rate: '22%', descRu: 'Основная ставка с 2026 года', descEn: 'Standard rate from 2026' },
+                { rate: '20%', descRu: 'Операции прошлых периодов', descEn: 'Earlier periods' },
+                { rate: '7%', descRu: 'Специальная ставка при УСН', descEn: 'Simplified taxation' },
                 { rate: '10%', descRu: 'Продовольствие, детские товары, медицинские, книги', descEn: 'Food, children goods, medical, books' },
                 { rate: '5%', descRu: 'Спецрежим (МСП, доходы)', descEn: 'Special regime (SME, income)' },
                 { rate: '0%', descRu: 'Экспорт, международные перевозки', descEn: 'Export, international transport' },
@@ -406,7 +353,7 @@ export default function NDSCalculator() {
         </div>
       )}
 
-      <SeoContent title={lang === 'ru' ? 'О НДС' : 'About VAT Calculator'} description={lang === 'ru' ? 'Калькулятор НДС рассчитывает сумму налога на добавленную стоимость прибавлением или извлечением. Основные ставки: 20% (общая), 10% (продовольствие, детские товары, медицина), 0% (экспорт).\n\nВыберите операцию: «Прибавить НДС» или «Извлечь НДС». Укажите ставку и сумму.' : 'The VAT calculator calculates value-added tax by adding or extracting. Main rates: 20%, 10%, 0%.'} formula={{ title: 'Формулы НДС', text: 'Прибавить: Сумма с НДС = Сумма × (1 + Ставка/100). Извлечь: Сумма без НДС = Сумма / (1 + Ставка/100).' }} faq={[{ q: lang === 'ru' ? 'Когда нужна ставка 10%?' : 'When is the 10% rate applicable?', a: 'К продовольственным товарам, детским товарам, медицинским препаратам, книжной продукции.' }]} />
+      <SeoContent title={lang === 'ru' ? 'О НДС' : 'About VAT Calculator'} description={lang === 'ru' ? 'Калькулятор НДС рассчитывает сумму налога на добавленную стоимость прибавлением или извлечением. Основные ставки с 2026 года: 22% (общая), 10% (продовольствие, детские товары, медицина), 0% (экспорт).\n\nВыберите операцию: «Прибавить НДС» или «Извлечь НДС». Укажите ставку и сумму.' : 'The VAT calculator calculates value-added tax by adding or extracting. Standard rate from 2026: 22%. Reduced rates: 10%, 7%, 5%, 0%. The 20% rate is available for earlier periods.'} formula={{ title: 'Формулы НДС', text: 'Прибавить: Сумма с НДС = Сумма × (1 + Ставка/100). Извлечь: Сумма без НДС = Сумма / (1 + Ставка/100).' }} faq={[{ q: lang === 'ru' ? 'Когда нужна ставка 10%?' : 'When is the 10% rate applicable?', a: 'К продовольственным товарам, детским товарам, медицинским препаратам, книжной продукции.' }]} />
     </div>
   );
 }
