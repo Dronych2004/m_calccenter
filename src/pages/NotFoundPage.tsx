@@ -1,12 +1,14 @@
 /**
  * Страница 404 — отображается при переходе на несуществующий маршрут
  */
+import SeoHead from '../components/SeoHead';
 import { Link } from 'react-router-dom';
 import { t } from '../i18n';
 
 export default function NotFoundPage() {
   return (
     <div className="mx-auto max-w-2xl px-4 py-20 text-center animate-fade-in">
+      <SeoHead title="Страница не найдена — CalcCenter" description="Такой страницы нет. Выберите калькулятор на главной странице." noindex />
       <div className="bg-white rounded-2xl border border-slate-100 p-10 shadow-sm">
         <p className="text-7xl font-extrabold text-indigo-500 mb-4">404</p>
         <h1 className="text-xl font-bold text-slate-800 mb-2">

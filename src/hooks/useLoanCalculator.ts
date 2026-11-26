@@ -16,7 +16,8 @@
  *   Дифференцированный: D_i = S/n + (S - S×(i-1)/n) × P
  *   где S — сумма кредита, P — месячная ставка, n — кол-во месяцев
  */
-import { useState, useCallback } from 'react';
+import { useCallback } from 'react';
+import { numberValue } from '../lib/input';
 
 /* ==================== ТИПЫ ==================== */
 
@@ -62,16 +63,16 @@ interface UseLoanCalculatorParams {
 
 /* ==================== ХУК ==================== */
 
-export function useLoanCalculator(params: UseLoanCalculatorParams) {
+export function calculateLoan(params: UseLoanCalculatorParams): LoanResult | null {
   const { loanAmount, interestRate, loanTerm, paymentType, downPayment = 0 } = params;
 
-  const calculate = useCallback((): LoanResult | null => {
-    const S_raw = parseFloat(loanAmount);
-    const annualRate = parseFloat(interestRate);
-    const years = parseInt(loanTerm);
+
+    const S_raw = numberValue(loanAmount);
+    const annualRate = numberValue(interestRate);
+    const years = numberValue(loanTerm);
 
     /* Валидация */
-    if (!S_raw || S_raw <= 0 || !annualRate || annualRate <= 0 || !years || years <= 0) return null;
+    if (!Number.isFinite(S_raw) || S_raw <= 0 || !Number.isFinite(annualRate) || annualRate < 0 || annualRate > 1000 || !Number.isInteger(years) || years <= 0 || years > 100 || !Number.isFinite(downPayment) || downPayment < 0) return null;
 
     /* Сумма кредита за вычетом первого взноса */
     const S = Math.max(0, S_raw - downPayment);
@@ -81,7 +82,7 @@ export function useLoanCalculator(params: UseLoanCalculatorParams) {
     const P = annualRate / 100 / 12;
 
     /* ---- Аннуитетный платёж ---- */
-    const annuityFactor = (P * Math.pow(1 + P, n)) / (Math.pow(1 + P, n) - 1);
+    const annuityFactor = P === 0 ? 1 / n : P / -Math.expm1(-n * Math.log1p(P));
     const monthlyAnnuity = S * annuityFactor;
     const totalAnnuity = monthlyAnnuity * n;
     const overpaymentAnnuity = totalAnnuity - S;
@@ -98,11 +99,12 @@ export function useLoanCalculator(params: UseLoanCalculatorParams) {
     for (let i = 0; i < n; i++) {
       if (remaining <= 0) break;
       const interestPayment = remaining * P;
-      const principalPayment = Math.min(monthlyPrincipal, remaining);
+      const scheduledPrincipal = paymentType === 'annuity' ? monthlyAnnuity - interestPayment : monthlyPrincipal;
+      const principalPayment = i === n - 1 ? remaining : Math.min(scheduledPrincipal, remaining);
       const payment = principalPayment + interestPayment;
 
       remaining -= principalPayment;
-      totalDiff += payment;
+      totalDiff += monthlyPrincipal + (S - monthlyPrincipal * i) * P;
 
       const year = Math.floor(i / 12) + 1;
       const monthInYear = (i % 12) + 1;
@@ -134,7 +136,10 @@ export function useLoanCalculator(params: UseLoanCalculatorParams) {
       S,
       monthSchedule,
     };
-  }, [loanAmount, interestRate, loanTerm, downPayment]);
+}
 
+export function useLoanCalculator(params: UseLoanCalculatorParams) {
+  const { loanAmount, interestRate, loanTerm, paymentType, downPayment } = params;
+  const calculate = useCallback(() => calculateLoan({ loanAmount, interestRate, loanTerm, paymentType, downPayment }), [loanAmount, interestRate, loanTerm, paymentType, downPayment]);
   return { calculate };
 }

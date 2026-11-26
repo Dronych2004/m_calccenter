@@ -20,8 +20,10 @@
  *        (12 — ежемесячно, 4 — ежеквартально, 1 — ежегодно)
  */
 import { useState, useCallback } from 'react';
-import { t } from '../i18n';
 import { useLanguage } from '../hooks/useLanguage';
+import SeoContent from '../components/SeoContent';
+import SeoHead from '../components/SeoHead';
+import { numberValue } from '../lib/input';
 
 /* ==================== ТИПЫ ==================== */
 
@@ -68,7 +70,6 @@ export default function InterestCalculator() {
 
   /* Флаг расчёта */
   const [calculated, setCalculated] = useState(false);
-  const [result, setResult] = useState<InterestResult | null>(null);
 
   const lang = useLanguage();
 
@@ -78,12 +79,12 @@ export default function InterestCalculator() {
    * Рассчитывает простые и сложные проценты
    */
   const calculate = useCallback((): InterestResult | null => {
-    const P = parseFloat(principal);
-    const r = parseFloat(rate);
-    const months = parseInt(termMonths);
+    const P = numberValue(principal);
+    const r = numberValue(rate);
+    const months = numberValue(termMonths);
 
     /* Валидация: сумма и ставка обязательны, срок > 0 */
-    if (!P || P <= 0 || !r || r <= 0 || !months || months <= 0) return null;
+    if (!Number.isFinite(P) || P < 0 || !Number.isFinite(r) || r < 0 || r > 1000 || !Number.isInteger(months) || months <= 0 || months > 1200) return null;
 
     const years = months / 12;
 
@@ -98,6 +99,7 @@ export default function InterestCalculator() {
     const rDecimal = r / 100;
     const compoundTotal = P * Math.pow(1 + rDecimal / n, n * years);
     const compoundInterest = compoundTotal - P;
+    if (!Number.isFinite(compoundTotal)) return null;
 
     return {
       principal: P,
@@ -112,8 +114,9 @@ export default function InterestCalculator() {
     };
   }, [principal, rate, termMonths, compoundFrequency]);
 
+  const result = calculated ? calculate() : null;
+
   const handleCalculate = () => {
-    setResult(calculate());
     setCalculated(true);
   };
 
@@ -126,7 +129,6 @@ export default function InterestCalculator() {
     setTermMonths('12');
     setCompoundFrequency(12);
     setCalculated(false);
-    setResult(null);
   };
 
   /* ==================== РЕНДЕР ==================== */
@@ -140,6 +142,13 @@ export default function InterestCalculator() {
 
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 animate-fade-in overflow-hidden">
+      <SeoHead
+        title={lang === 'ru' ? 'Процентный калькулятор онлайн — бесплатно | CalcCenter' : 'Interest Calculator Online — Free | CalcCenter'}
+        description={lang === 'ru'
+          ? 'Бесплатный онлайн процентный калькулятор. Рассчитайте простые и сложные проценты с учётом капитализации.'
+          : 'Free online interest calculator. Calculate simple and compound interest with capitalization.'}
+        canonical="https://calccenter.ru/interest"
+      />
       {/* Заголовок */}
       <div className="text-center mb-8">
         <h1 className="text-3xl sm:text-4xl font-bold text-slate-800 mb-2 tracking-tight">
@@ -164,7 +173,7 @@ export default function InterestCalculator() {
               type="text"
               inputMode="decimal"
               value={principal}
-              onChange={(e) => setPrincipal(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+              onChange={(e) => setPrincipal(e.target.value)}
               placeholder="0"
               className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
             />
@@ -182,7 +191,7 @@ export default function InterestCalculator() {
               type="text"
               inputMode="decimal"
               value={rate}
-              onChange={(e) => setRate(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+              onChange={(e) => setRate(e.target.value)}
               placeholder="0"
               className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
             />
@@ -200,7 +209,7 @@ export default function InterestCalculator() {
               type="text"
               inputMode="numeric"
               value={termMonths}
-              onChange={(e) => setTermMonths(e.target.value.replace(/\D/g, ''))}
+              onChange={(e) => setTermMonths(e.target.value)}
               placeholder="0"
               className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
             />
@@ -247,6 +256,7 @@ export default function InterestCalculator() {
         </div>
       </div>
 
+      {calculated && !result && <p role="alert" className="my-4 text-sm text-rose-700">{lang === 'ru' ? 'Проверьте значения: нужны допустимые числа и положительный срок. Отрицательные суммы и неполные числа не принимаются.' : 'Check the inputs: valid numbers and a positive term are required. Negative amounts and malformed numbers are rejected.'}</p>}
       {/* РЕЗУЛЬТАТЫ */}
       {calculated && result ? (
         <div className="mt-6 space-y-4 animate-fade-in">
@@ -400,6 +410,8 @@ export default function InterestCalculator() {
           </p>
         </div>
       )}
+
+      <SeoContent title={lang === 'ru' ? 'О процентном калькуляторе' : 'About the Interest Calculator'} description={lang === 'ru' ? 'Процентный калькулятор рассчитывает простые и сложные проценты с учётом капитализации. Полезный инструмент для вкладов, накоплений и инвестиций.\n\nПростые проценты: начисляются только на первоначальную сумму. Сложные проценты: начисляются на сумму с учётом уже начисленных процентов.\n\nВведите сумму вклада, процентную ставку и срок.' : 'The interest calculator calculates simple and compound interest with capitalization.'} formula={{ title: 'Формулы процентов', text: 'Простые: S = P × (1 + r × n). Сложные: S = P × (1 + r)^n' }} faq={[{ q: lang === 'ru' ? 'Простые или сложные проценты выгоднее?' : 'Are simple or compound interest better?', a: 'Сложные проценты выгоднее: при капитализации доход растёт экспоненциально.' }]} />
     </div>
   );
 }

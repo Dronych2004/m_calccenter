@@ -15,6 +15,10 @@
  */
 import { useState, useCallback } from 'react';
 import { t } from '../i18n';
+import { useLanguage } from '../hooks/useLanguage';
+import SeoContent from '../components/SeoContent';
+import SeoHead from '../components/SeoHead';
+import { numberValue } from '../lib/input';
 import { formatCurrency, formatNumber } from '../lib/format';
 
 interface FuelResult {
@@ -25,30 +29,31 @@ interface FuelResult {
 }
 
 export default function FuelCalculator() {
+  const lang = useLanguage();
   const [distance, setDistance] = useState('');
   const [consumption, setConsumption] = useState('');
   const [fuelPrice, setFuelPrice] = useState('');
   const [showDetails, setShowDetails] = useState(false);
   const [calculated, setCalculated] = useState(false);
-  const [result, setResult] = useState<FuelResult | null>(null);
 
   const calculate = useCallback((): FuelResult | null => {
-    const d = parseFloat(distance);
-    const c = parseFloat(consumption);
-    const p = parseFloat(fuelPrice);
+    const d = numberValue(distance);
+    const c = numberValue(consumption);
+    const p = numberValue(fuelPrice);
 
-    if (!d || !c || !p || d <= 0 || c <= 0 || p <= 0) return null;
+    if (![d, c, p].every(Number.isFinite) || d < 0 || c < 0 || p < 0) return null;
 
     const liters = (d * c) / 100;
     const totalCost = liters * p;
-    const costPerKm = totalCost / d;
+    const costPerKm = c * p / 100;
     const costPer100km = c * p;
 
     return { liters, totalCost, costPerKm, costPer100km };
   }, [distance, consumption, fuelPrice]);
 
+  const result = calculated ? calculate() : null;
+
   const handleCalculate = () => {
-    setResult(calculate());
     setCalculated(true);
   };
 
@@ -58,11 +63,17 @@ export default function FuelCalculator() {
     setFuelPrice('');
     setShowDetails(false);
     setCalculated(false);
-    setResult(null);
   };
 
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 animate-fade-in overflow-hidden">
+      <SeoHead
+        title={lang === 'ru' ? 'Калькулятор расхода топлива онлайн — бесплатно | CalcCenter' : 'Fuel Cost Calculator Online — Free | CalcCenter'}
+        description={lang === 'ru'
+          ? 'Бесплатный онлайн калькулятор расхода топлива. Рассчитайте стоимость поездки и расход бензина на 100 км.'
+          : 'Free online fuel cost calculator. Calculate trip cost and fuel consumption per 100 km.'}
+        canonical="https://calccenter.ru/fuel"
+      />
       {/* Заголовок */}
       <div className="text-center mb-8">
         <h1 className="text-3xl sm:text-4xl font-bold text-slate-800 mb-2 tracking-tight">{t('fuel.title')}</h1>
@@ -82,7 +93,7 @@ export default function FuelCalculator() {
                 type="text"
                 inputMode="decimal"
                 value={distance}
-                onChange={(e) => setDistance(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                onChange={(e) => setDistance(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -97,7 +108,7 @@ export default function FuelCalculator() {
                 type="text"
                 inputMode="decimal"
                 value={consumption}
-                onChange={(e) => setConsumption(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                onChange={(e) => setConsumption(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -112,7 +123,7 @@ export default function FuelCalculator() {
                 type="text"
                 inputMode="decimal"
                 value={fuelPrice}
-                onChange={(e) => setFuelPrice(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                onChange={(e) => setFuelPrice(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -136,7 +147,8 @@ export default function FuelCalculator() {
           </div>
         </div>
 
-        {/* РЕЗУЛЬТАТЫ */}
+        {calculated && !result && <p role="alert" className="my-4 text-sm text-rose-700">{lang === 'ru' ? 'Проверьте значения: нужны допустимые числа и положительный срок. Отрицательные суммы и неполные числа не принимаются.' : 'Check the inputs: valid numbers and a positive term are required. Negative amounts and malformed numbers are rejected.'}</p>}
+      {/* РЕЗУЛЬТАТЫ */}
         <div className="flex-1">
           {calculated && result ? (
             <div className="space-y-4 animate-fade-in">
@@ -214,6 +226,33 @@ export default function FuelCalculator() {
           )}
         </div>
       </div>
+
+      <SeoContent
+        title={lang === 'ru' ? 'О калькуляторе расхода топлива' : 'About the Fuel Cost Calculator'}
+        description={lang === 'ru'
+          ? `Калькулятор расхода топлива помогает рассчитать стоимость поездки, расход бензина на 100 км и потребление топлива за определённое расстояние.
+
+Введите расход вашего автомобиля (литров на 100 км), расстояние поездки (в км) и стоимость топлива (за литр). Калькулятор покажет общее количество литров и их стоимость.
+
+Вы также можете узнать реальный расход топлива, указав начальный и конечный уровень бака, количество заправленного топлива и пройденное расстояние.`
+          : `The fuel cost calculator helps you calculate the cost of a trip, fuel consumption per 100 km, and fuel usage for a given distance.
+
+Enter your car's fuel consumption (liters per 100 km), trip distance (in km), and fuel price (per liter). The calculator will show the total liters needed and their cost.`}
+        formula={{
+          title: lang === 'ru' ? 'Формула расхода топлива' : 'Fuel Consumption Formula',
+          text: lang === 'ru'
+            ? 'Расход на 100 км = (Заправлено / Пройдено) × 100. Стоимость поездки = (Расход × Расстояние / 100) × Цена за литр.'
+            : 'Consumption per 100 km = (Fuel refueled / Distance) × 100. Trip cost = (Consumption × Distance / 100) × Price per liter.'
+        }}
+        faq={[
+          {
+            q: lang === 'ru' ? 'Как снизить расход топлива?' : 'How to reduce fuel consumption?',
+            a: lang === 'ru'
+              ? 'Плавное ускорение и торможение, поддержание давления в шинах, удаление лишнего груза, плановое ТО.'
+              : 'Smooth acceleration and braking, maintaining tire pressure, removing excess cargo, regular maintenance.'
+          },
+        ]}
+      />
     </div>
   );
 }

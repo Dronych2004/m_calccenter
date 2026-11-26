@@ -16,13 +16,10 @@
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { t } from '../i18n';
-
-const CHARSETS = {
-  uppercase: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
-  lowercase: 'abcdefghijklmnopqrstuvwxyz',
-  digits: '0123456789',
-  symbols: '!@#$%^&*()_+-=[]{}|;:,.<>?',
-};
+import { useLanguage } from '../hooks/useLanguage';
+import SeoContent from '../components/SeoContent';
+import SeoHead from '../components/SeoHead';
+import { securePassword } from '../lib/password';
 
 interface StrengthLevel {
   label: string;
@@ -42,20 +39,6 @@ function getStrength(score: number): StrengthLevel {
     return { label: t('password.strengthGood'), color: 'text-emerald-600', bg: 'bg-emerald-50', barColor: 'bg-emerald-500' };
   }
   return { label: t('password.strengthExcellent'), color: 'text-indigo-600', bg: 'bg-indigo-50', barColor: 'bg-indigo-500' };
-}
-
-function generatePassword(length: number, options: { uppercase: boolean; lowercase: boolean; digits: boolean; symbols: boolean }): string {
-  let charset = '';
-  if (options.uppercase) charset += CHARSETS.uppercase;
-  if (options.lowercase) charset += CHARSETS.lowercase;
-  if (options.digits) charset += CHARSETS.digits;
-  if (options.symbols) charset += CHARSETS.symbols;
-
-  if (!charset) charset = CHARSETS.lowercase;
-
-  const array = new Uint32Array(length);
-  crypto.getRandomValues(array);
-  return Array.from(array, (v) => charset[v % charset.length]).join('');
 }
 
 function calculateStrength(password: string): number {
@@ -103,6 +86,7 @@ function estimateCrackTime(password: string): string {
 }
 
 export default function PasswordGenerator() {
+  const lang = useLanguage();
   const [length, setLength] = useState(16);
   const [options, setOptions] = useState({
     uppercase: true,
@@ -123,7 +107,7 @@ export default function PasswordGenerator() {
   }, []);
 
   const generate = useCallback(() => {
-    const newPassword = generatePassword(length, options);
+    const newPassword = securePassword(length, options);
     setPassword(newPassword);
     setCopied(false);
     setHistory((prev) => {
@@ -162,10 +146,18 @@ export default function PasswordGenerator() {
     // Ensure at least one option is enabled
     if (!Object.values(newOptions).some(Boolean)) return;
     setOptions(newOptions);
+    setPassword(''); setCopied(false);
   };
 
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 animate-fade-in overflow-hidden">
+      <SeoHead
+        title={lang === 'ru' ? 'Генератор паролей онлайн — бесплатно | CalcCenter' : 'Password Generator Online — Free | CalcCenter'}
+        description={lang === 'ru'
+          ? 'Бесплатный онлайн генератор надёжных паролей. Настраиваемая длина, заглавные буквы, цифры и спецсимвы.' 
+          : 'Free online strong password generator. Customizable length, uppercase, digits and special characters.'}
+        canonical="https://calccenter.ru/password"
+      />
       {/* Заголовок */}
       <div className="text-center mb-8">
         <h1 className="text-3xl sm:text-4xl font-bold text-slate-800 mb-2 tracking-tight">
@@ -193,7 +185,7 @@ export default function PasswordGenerator() {
                 min="4"
                 max="64"
                 value={length}
-                onChange={(e) => setLength(parseInt(e.target.value))}
+                onChange={(e) => { setLength(Number(e.target.value)); setPassword(''); setCopied(false); }}
                 className="w-full h-2 bg-slate-100 rounded-full appearance-none cursor-pointer accent-indigo-500"
               />
               <div className="flex justify-between mt-1">
@@ -348,6 +340,8 @@ export default function PasswordGenerator() {
           </div>
         </div>
       </div>
+
+      <SeoContent title={lang === 'ru' ? 'О генераторе паролей' : 'About the Password Generator'} description={lang === 'ru' ? 'Генератор паролей создаёт надёжные случайные пароли указанной длины. Вы можете выбрать, включать ли заглавные буквы, цифры и спецсимволы.\n\nНадёжный пароль должен содержать минимум 12 символов и включать буквы верхнего и нижнего регистра, цифры и спецсимволы.\n\nИндикатор сложности показывает, насколько защищён ваш пароль.' : 'The password generator creates strong random passwords of specified length.'} faq={[{ q: lang === 'ru' ? 'Какой длины должен быть пароль?' : 'How long should a password be?', a: 'Минимум 12 символов, рекомендуется 16+.' }]} />
     </div>
   );
 }

@@ -14,9 +14,14 @@
 import { useState } from 'react';
 import { t } from '../i18n';
 import { formatCurrency, formatNumber } from '../lib/format';
-import { useLoanCalculator, type PaymentType, type LoanResult } from '../hooks/useLoanCalculator';
+import { useLoanCalculator, type PaymentType } from '../hooks/useLoanCalculator';
+import { useLanguage } from '../hooks/useLanguage';
+import SeoContent from '../components/SeoContent';
+import SeoHead from '../components/SeoHead';
+import { numberValue } from '../lib/input';
 
 export default function CreditCalculator() {
+  const lang = useLanguage();
   const [loanAmount, setLoanAmount] = useState('');
   const [interestRate, setInterestRate] = useState('');
   const [loanTerm, setLoanTerm] = useState('');
@@ -25,10 +30,9 @@ export default function CreditCalculator() {
   const [commission, setCommission] = useState('');
   const [showSchedule, setShowSchedule] = useState(false);
   const [calculated, setCalculated] = useState(false);
-  const [result, setResult] = useState<LoanResult | null>(null);
 
-  const ins = parseFloat(insurance) || 0;
-  const comm = parseFloat(commission) || 0;
+  const ins = numberValue(insurance, 0);
+  const comm = numberValue(commission, 0);
 
   const { calculate } = useLoanCalculator({ loanAmount, interestRate, loanTerm, paymentType });
 
@@ -41,16 +45,23 @@ export default function CreditCalculator() {
     setCommission('');
     setShowSchedule(false);
     setCalculated(false);
-    setResult(null);
   };
 
+  const result = calculated && Number.isFinite(ins) && ins >= 0 && Number.isFinite(comm) && comm >= 0 ? calculate() : null;
+
   const handleCalculate = () => {
-    setResult(calculate());
     setCalculated(true);
   };
 
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 animate-fade-in overflow-hidden">
+      <SeoHead
+        title={lang === 'ru' ? 'Кредитный калькулятор онлайн — бесплатно | CalcCenter' : 'Credit Calculator Online — Free | CalcCenter'}
+        description={lang === 'ru'
+          ? 'Бесплатный онлайн кредитный калькулятор с учётом страхования и комиссий. Узнайте реальную стоимость кредита.'
+          : 'Free online credit calculator with insurance and fees. Find out the true cost of your credit.'}
+        canonical="https://calccenter.ru/credit"
+      />
       {/* Заголовок */}
       <div className="text-center mb-8">
         <h1 className="text-3xl sm:text-4xl font-bold text-slate-800 mb-2 tracking-tight">
@@ -74,12 +85,12 @@ export default function CreditCalculator() {
                 type="text"
                 inputMode="numeric"
                 value={loanAmount}
-                onChange={(e) => setLoanAmount(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setLoanAmount(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
               {loanAmount && (
-                <p className="mt-1.5 text-xs text-slate-300">{formatCurrency(parseFloat(loanAmount))}</p>
+                <p className="mt-1.5 text-xs text-slate-300">{formatCurrency(numberValue(loanAmount))}</p>
               )}
             </div>
 
@@ -92,7 +103,7 @@ export default function CreditCalculator() {
                 type="text"
                 inputMode="decimal"
                 value={interestRate}
-                onChange={(e) => setInterestRate(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                onChange={(e) => setInterestRate(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -107,7 +118,7 @@ export default function CreditCalculator() {
                 type="text"
                 inputMode="numeric"
                 value={loanTerm}
-                onChange={(e) => setLoanTerm(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setLoanTerm(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -157,7 +168,7 @@ export default function CreditCalculator() {
                     type="text"
                     inputMode="numeric"
                     value={insurance}
-                    onChange={(e) => setInsurance(e.target.value.replace(/\D/g, ''))}
+                    onChange={(e) => setInsurance(e.target.value)}
                     placeholder="0"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
                   />
@@ -171,7 +182,7 @@ export default function CreditCalculator() {
                     type="text"
                     inputMode="numeric"
                     value={commission}
-                    onChange={(e) => setCommission(e.target.value.replace(/\D/g, ''))}
+                    onChange={(e) => setCommission(e.target.value)}
                     placeholder="0"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
                   />
@@ -197,7 +208,8 @@ export default function CreditCalculator() {
           </div>
         </div>
 
-        {/* РЕЗУЛЬТАТЫ */}
+        {calculated && !result && <p role="alert" className="my-4 text-sm text-rose-700">{lang === 'ru' ? 'Проверьте значения: нужны допустимые числа и положительный срок. Отрицательные суммы и неполные числа не принимаются.' : 'Check the inputs: valid numbers and a positive term are required. Negative amounts and malformed numbers are rejected.'}</p>}
+      {/* РЕЗУЛЬТАТЫ */}
         <div className="flex-1">
           {calculated && result ? (
             <div className="space-y-4">
@@ -344,6 +356,37 @@ export default function CreditCalculator() {
           )}
         </div>
       </div>
+
+      <SeoContent
+        title={lang === 'ru' ? 'О кредитном калькуляторе' : 'About the Credit Calculator'}
+        description={lang === 'ru'
+          ? `Кредитный калькулятор помогает рассчитать ежемесячный платёж по кредиту с учётом дополнительных расходов: страхования, комиссий и услуг банка. Это важно для понимания реальной стоимости кредита.
+
+Помимо основного платежа, кредит может включать обязательное страхование, комиссии за обслуживание счёта, плату за выпуск карты и другие расходы. Наш калькулятор суммирует все затраты и покажет полную стоимость кредита.
+
+Введите сумму кредита, процентную ставку, срок и дополнительные расходы. Калькулятор рассчитает ежемесячный платёж, общую сумму выплат и переплату по процентам.`
+          : `The credit calculator helps you calculate your monthly loan payment including additional expenses: insurance, fees, and bank services.
+
+Enter the loan amount, interest rate, term, and additional expenses. The calculator will compute the monthly payment, total payments, and interest overpayment.`}
+        formula={{
+          title: lang === 'ru' ? 'Формула ежемесячного платежа' : 'Monthly Payment Formula',
+          text: 'Payment = P × (r × (1 + r)^n) / ((1 + r)^n − 1)'
+        }}
+        faq={[
+          {
+            q: lang === 'ru' ? 'Что такое полная стоимость кредита?' : 'What is the total cost of credit?',
+            a: lang === 'ru'
+              ? 'Полная стоимость кредита — это сумма всех платежей по кредиту за весь срок, включая проценты и дополнительные комиссии.'
+              : 'The total cost of credit is the sum of all loan payments over the entire term, including interest and additional fees.'
+          },
+          {
+            q: lang === 'ru' ? 'Как уменьшить переплату по кредиту?' : 'How to reduce credit overpayment?',
+            a: lang === 'ru'
+              ? 'Способы: уменьшить срок кредита, увеличить первый взнос, выбрать банк с меньшей ставкой, вносить досрочные платежи.'
+              : 'Ways: reduce the loan term, increase the down payment, choose a bank with a lower rate, make early payments.'
+          },
+        ]}
+      />
     </div>
   );
 }

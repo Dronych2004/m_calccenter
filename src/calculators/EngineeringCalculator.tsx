@@ -15,23 +15,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { t } from '../i18n';
 import { useLanguage } from '../hooks/useLanguage';
+import SeoContent from '../components/SeoContent';
+import SeoHead from '../components/SeoHead';
 import { safeEval } from '../lib/safeEval';
 
 /* Тип режима углов */
 type AngleMode = 'deg' | 'rad';
-
-/**
- * Факториал числа (n!).
- * Вычисляет произведение всех натуральных чисел от 1 до n.
- */
-function factorial(n: number): number {
-  if (n < 0) return NaN;
-  if (n === 0 || n === 1) return 1;
-  if (n > 170) return Infinity;
-  let result = 1;
-  for (let i = 2; i <= n; i++) result *= i;
-  return result;
-}
 
 /* ==================== ГЛАВНЫЙ КОМПОНЕНТ ==================== */
 export default function EngineeringCalculator() {
@@ -53,21 +42,6 @@ export default function EngineeringCalculator() {
   const lang = useLanguage();
 
   /* ==================== ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ==================== */
-
-  /**
-   * Конвертирует угол из градусов в радианы (если нужен режим deg).
-   */
-  const toRadians = useCallback((degrees: number): number => {
-    return angleMode === 'deg' ? (degrees * Math.PI) / 180 : degrees;
-  }, [angleMode]);
-
-  /**
-   * Конвертирует угол из радиан в градусы (если нужен режим deg).
-   */
-  const fromRadians = useCallback((radians: number): number => {
-    return angleMode === 'deg' ? (radians * 180) / Math.PI : radians;
-  }, [angleMode]);
-
 
   /**
    * Применяет математическую функцию к текущему выражению.
@@ -125,7 +99,7 @@ export default function EngineeringCalculator() {
         case 'ln10':
           return prev === '0' ? 'ln10' : `${prev}×ln10`;
         case 'openParen':
-          return prev === '0' ? '(' : `${prev}×(`;
+          return prev === '0' ? '(' : /[+\-×÷*/^(]\s*$/.test(prev) ? `${prev}(` : `${prev}×(`;
         case 'closeParen':
           return `${prev})`;
         default:
@@ -148,7 +122,7 @@ export default function EngineeringCalculator() {
     setExpression((prev) => {
       if (prev === '0' && num !== '.') return num;
       if (prev === '-0' && num !== '.') return '-' + num;
-      if (num === '.' && prev.includes('.')) return prev;
+      if (num === '.' && (prev.match(/[0-9.]*$/)?.[0] ?? '').includes('.')) return prev;
       return prev + num;
     });
   }, [justCalculated]);
@@ -168,7 +142,7 @@ export default function EngineeringCalculator() {
       }
       return prev + ' ' + op + ' ';
     });
-  }, [justCalculated]);
+  }, []);
 
   /**
    * Очищает всё.
@@ -199,14 +173,15 @@ export default function EngineeringCalculator() {
    */
   const handlePercent = useCallback(() => {
     try {
-      const current = parseFloat(expression);
+      const current = safeEval(expression, angleMode === 'deg');
       if (isNaN(current)) return;
+      setResult(''); setJustCalculated(false);
       const percentValue = current / 100;
       setExpression(String(percentValue));
     } catch {
       /* Игнорируем ошибки */
     }
-  }, [expression]);
+  }, [expression, angleMode]);
 
   /**
    * Вычисляет результат выражения.
@@ -214,96 +189,12 @@ export default function EngineeringCalculator() {
    */
   const calculate = useCallback(() => {
     try {
-      let expr = expression;
-
-      /* Замена констант */
-      expr = expr.replace(/π/g, `(${Math.PI})`);
-      expr = expr.replace(/(?<![a-z])e(?![a-z])/g, `(${Math.E})`);
-      expr = expr.replace(/ln2/g, `(${Math.LN2})`);
-      expr = expr.replace(/ln10/g, `(${Math.LN10})`);
-
-      /* Замена возведения в степень: x^y → Math.pow(x,y) */
-      expr = expr.replace(/\^/g, '**');
-
-      /* Тригонометрические функции — обратные */
-      expr = expr.replace(/asin\(([^)]+)\)/g, (_, inner) => {
-        return `(${fromRadians(Math.asin(parseFloat(inner)))})`;
-      });
-      expr = expr.replace(/acos\(([^)]+)\)/g, (_, inner) => {
-        return `(${fromRadians(Math.acos(parseFloat(inner)))})`;
-      });
-      expr = expr.replace(/atan\(([^)]+)\)/g, (_, inner) => {
-        return `(${fromRadians(Math.atan(parseFloat(inner)))})`;
-      });
-
-      /* Тригонометрические функции — прямые */
-      expr = expr.replace(/sin\(([^)]+)\)/g, (_, inner) => {
-        return `Math.sin(${toRadians(parseFloat(inner))})`;
-      });
-      expr = expr.replace(/cos\(([^)]+)\)/g, (_, inner) => {
-        return `Math.cos(${toRadians(parseFloat(inner))})`;
-      });
-      expr = expr.replace(/tan\(([^)]+)\)/g, (_, inner) => {
-        return `Math.tan(${toRadians(parseFloat(inner))})`;
-      });
-      /* Котангенс: cot(x) = 1/tan(x) = cos(x)/sin(x) */
-      expr = expr.replace(/cot\(([^)]+)\)/g, (_, inner) => {
-        return `(1/Math.tan(${toRadians(parseFloat(inner))}))`;
-      });
-      /* Секанс: sec(x) = 1/cos(x) */
-      expr = expr.replace(/sec\(([^)]+)\)/g, (_, inner) => {
-        return `(1/Math.cos(${toRadians(parseFloat(inner))}))`;
-      });
-      /* Косеканс: csc(x) = 1/sin(x) */
-      expr = expr.replace(/csc\(([^)]+)\)/g, (_, inner) => {
-        return `(1/Math.sin(${toRadians(parseFloat(inner))}))`;
-      });
-
-      /* Логарифмы */
-      expr = expr.replace(/log\(([^)]+)\)/g, 'Math.log10($1)');
-      expr = expr.replace(/ln\(([^)]+)\)/g, 'Math.log($1)');
-
-      /* Корни */
-      expr = expr.replace(/√\(([^)]+)\)/g, 'Math.sqrt($1)');
-      expr = expr.replace(/∛\(([^)]+)\)/g, 'Math.cbrt($1)');
-
-      /* Степени: ()² и ()³ */
-      expr = expr.replace(/\)\²/g, ')**2');
-      expr = expr.replace(/\)\³/g, ')**3');
-
-      /* Факториал: (n)! → factorial(n) */
-      expr = expr.replace(/\((\d+)\)!/g, (_, n) => String(factorial(parseInt(n))));
-      expr = expr.replace(/(\d+)!/g, (_, n) => String(factorial(parseInt(n))));
-
-      /* Модуль |x| */
-      expr = expr.replace(/\|([^|]+)\|/g, 'Math.abs($1)');
-
-      /* 1/x */
-      expr = expr.replace(/1\/\(([^)]+)\)/g, '(1/($1))');
-
-      /* mod (остаток от деления) → оператор % */
-      expr = expr.replace(/mod/g, '%');
-
-      /* Убираем префикс Math. для безопасного парсера
-       * (парсер поддерживает sin, cos, log, sqrt и т.д. напрямую) */
-      expr = expr.replace(/Math\.(sin|cos|tan|asin|acos|atan|log10|log|sqrt|cbrt|abs|pow|PI|E|PI)/g, '$1');
-      /* log10 → log (парсер использует log для log₁₀) */
-      expr = expr.replace(/\blog\b/g, 'log');
-
-      /* Замена операторов на JS */
-      expr = expr
-        .replace(/×/g, '*')
-        .replace(/÷/g, '/')
-        .replace(/\s+/g, ' ')
-        .trim();
-
-      /* Убираем завершающий оператор */
-      expr = expr.replace(/ [+\-*/%]$/, '');
-
-      if (!expr) return;
-
-      /* Безопасное вычисление через рекурсивный парсер (без eval/Function) */
-      const evalResult = safeEval(expr);
+      const expr = expression
+        .replace(/ln10/g, String(Math.LN10)).replace(/ln2/g, String(Math.LN2))
+        .replace(/\^/g, '**').replace(/√/g, 'sqrt').replace(/∛/g, 'cbrt')
+        .replace(/²/g, '**2').replace(/³/g, '**3').replace(/mod/g, '%')
+        .replace(/\|([^|]+)\|/g, 'abs($1)');
+      const evalResult = safeEval(expr, angleMode === 'deg');
 
       if (typeof evalResult !== 'number' || !isFinite(evalResult)) {
         throw new Error('Invalid result');
@@ -325,12 +216,13 @@ export default function EngineeringCalculator() {
       setExpression('Ошибка');
       setJustCalculated(true);
     }
-  }, [expression, angleMode, toRadians, fromRadians]);
+  }, [expression, angleMode]);
 
   /* ==================== ОБРАБОТКА КЛАВИАТУРЫ ==================== */
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLElement && (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)))) return;
       if ('0123456789.'.includes(e.key)) {
         e.preventDefault();
         handleNumber(e.key);
@@ -372,6 +264,13 @@ export default function EngineeringCalculator() {
 
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 animate-fade-in overflow-hidden">
+      <SeoHead
+        title={lang === 'ru' ? 'Инженерный калькулятор онлайн — бесплатно | CalcCenter' : 'Engineering Calculator Online — Free | CalcCenter'}
+        description={lang === 'ru'
+          ? 'Бесплатный онлайн инженерный калькулятор с тригонометрией, логарифмами, степенями и корнями. Для студентов и инженеров.'
+          : 'Free online engineering calculator with trigonometry, logarithms, powers and roots. For students and engineers.'}
+        canonical="https://calccenter.ru/engineering"
+      />
       {/* Заголовок */}
       <div className="text-center mb-6">
         <h1 className="text-3xl sm:text-4xl font-bold text-slate-800 mb-2 tracking-tight">{t('engineering.title')}</h1>
@@ -411,8 +310,8 @@ export default function EngineeringCalculator() {
               <div className="text-sm text-slate-300 break-all text-right w-full mb-1 min-h-[20px]">
                 {expression !== '0' ? expression : ''}
               </div>
-              <div className="text-2xl sm:text-3xl font-bold text-slate-800 break-all text-right w-full tracking-tight">
-                {result || expression}
+              <div data-testid="calc-display" className="text-2xl sm:text-3xl font-bold text-slate-800 break-all text-right w-full tracking-tight">
+                {justCalculated ? result || expression : expression}
               </div>
             </div>
 
@@ -524,6 +423,39 @@ export default function EngineeringCalculator() {
           </div>
         </div>
       </div>
+
+      <SeoContent
+        title={lang === 'ru' ? 'Об инженерном калькуляторе' : 'About the Engineering Calculator'}
+        description={lang === 'ru'
+          ? `Инженерный калькулятор — это расширенный инструмент для выполнения сложных математических вычислений. Он поддерживает тригонометрические функции (sin, cos, tan и их обратные), логарифмы, степени, корни и другие операции, необходимые студентам, инженерам и научным работникам.\n\nКалькулятор работает в двух режимах: градусы и радианы. Переключение между режимами доступно одной кнопкой. Все функции доступны через панель дополнительных операций.\n\nКак и классический калькулятор, инженерный сохраняет историю вычислений. Вы можете вернуться к любому предыдущему результату и продолжить вычисления. Все операции выполняются локально в браузере.`
+          : `The engineering calculator is an advanced tool for complex mathematical calculations. It supports trigonometric functions (sin, cos, tan and their inverses), logarithms, powers, roots, and other operations needed by students, engineers, and scientists.\n\nThe calculator works in two modes: degrees and radians. Switching between modes is done with a single button. All functions are accessible through the additional operations panel.\n\nLike the classic calculator, the engineering calculator saves calculation history. You can return to any previous result and continue calculating. All operations are performed locally in your browser.`}
+        formula={{
+          title: lang === 'ru' ? 'Основные формулы' : 'Key Formulas',
+          text: lang === 'ru'
+            ? 'Тригонометрия: sin(30°) = 0.5, cos(60°) = 0.5, tan(45°) = 1. Логарифмы: ln(e) = 1, lg(100) = 2. Степени: 2^10 = 1024. Корни: √144 = 12. Факториал: 5! = 120.'
+            : 'Trigonometry: sin(30°) = 0.5, cos(60°) = 0.5, tan(45°) = 1. Logarithms: ln(e) = 1, lg(100) = 2. Powers: 2^10 = 1024. Roots: √144 = 12. Factorial: 5! = 120.'
+        }}
+        faq={[
+          {
+            q: lang === 'ru' ? 'В чём разница между градусами и радианами?' : 'What is the difference between degrees and radians?',
+            a: lang === 'ru'
+              ? 'Градусы и радианы — это две единицы измерения углов. 360° = 2π радиан ≈ 6.28 рад. В градусах угол окружности — 360°, в радианах — 2π. Большинство задач в школе решается в градусах, в университетах и инженерных расчётах чаще используются радианы.'
+              : 'Degrees and radians are two units for measuring angles. 360° = 2π radians ≈ 6.28 rad. In degrees, a full circle is 360°, in radians it is 2π. Most school problems use degrees, while university and engineering calculations typically use radians.'
+          },
+          {
+            q: lang === 'ru' ? 'Что такое логарифм?' : 'What is a logarithm?',
+            a: lang === 'ru'
+              ? 'Логарифм — это степень, в которую нужно возвести основание, чтобы получить заданное число. Например, lg(1000) = 3, потому что 10³ = 1000. Натуральный логарифм (ln) использует основание e ≈ 2.718.'
+              : 'A logarithm is the power to which a base must be raised to produce a given number. For example, lg(1000) = 3, because 10³ = 1000. The natural logarithm (ln) uses base e ≈ 2.718.'
+          },
+          {
+            q: lang === 'ru' ? 'Как ввести число в формате科学记数法?' : 'How to enter a number in scientific notation?',
+            a: lang === 'ru'
+              ? 'Используйте кнопку EXP или введите число как коэффициент × 10^степень. Например, 6.02 × 10²³ — это число Авогадро.'
+              : 'Use the EXP button or enter the number as coefficient × 10^power. For example, 6.02 × 10²³ is Avogadro\'s number.'
+          },
+        ]}
+      />
     </div>
   );
 }

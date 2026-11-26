@@ -74,33 +74,10 @@ function tokenize(expr: string): Token[] {
 
     /* Число: цифры и десятичная точка */
     if (/[0-9.]/.test(ch)) {
-      let num = '';
-      while (i < expr.length && /[0-9.]/.test(expr[i])) {
-        num += expr[i];
-        i++;
-      }
-      tokens.push({ type: 'number', value: num });
-      continue;
-    }
-
-    /* Отрицательное число: минус в начале или после оператора/скобки */
-    if (ch === '-' && (
-      tokens.length === 0 ||
-      tokens[tokens.length - 1].type === 'operator' ||
-      tokens[tokens.length - 1].type === 'lparen'
-    )) {
-      let num = '-';
-      i++;
-      while (i < expr.length && /[0-9.]/.test(expr[i])) {
-        num += expr[i];
-        i++;
-      }
-      if (num.length > 1) {
-        tokens.push({ type: 'number', value: num });
-      } else {
-        /* Минус как оператор, если после него нет цифры */
-        tokens.push({ type: 'operator', value: '-' });
-      }
+      const match = expr.slice(i).match(/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/);
+      if (!match) throw new Error('Invalid number');
+      tokens.push({ type: 'number', value: match[0] });
+      i += match[0].length;
       continue;
     }
 
@@ -192,6 +169,7 @@ function tokenize(expr: string): Token[] {
 
 let pos: number;
 let toks: Token[];
+let degrees = false;
 
 /** Текущий токен */
 function peek(): Token | undefined {
@@ -221,6 +199,7 @@ function factorial(n: number): number {
   if (n > 170) return Infinity;
   let result = 1;
   for (let i = 2; i <= n; i++) result *= i;
+  if (!Number.isFinite(result)) throw new Error('Result is not finite');
   return result;
 }
 
@@ -228,16 +207,18 @@ function factorial(n: number): number {
  * Применяет Math-функцию к аргументу
  */
 function applyFunction(name: string, arg: number): number {
+  const angle = degrees ? arg * Math.PI / 180 : arg;
+  const inverse = (value: number) => degrees ? value * 180 / Math.PI : value;
   switch (name) {
-    case 'sin': return Math.sin(arg);
-    case 'cos': return Math.cos(arg);
-    case 'tan': return Math.tan(arg);
-    case 'cot': return 1 / Math.tan(arg);
-    case 'sec': return 1 / Math.cos(arg);
-    case 'csc': return 1 / Math.sin(arg);
-    case 'asin': return Math.asin(arg);
-    case 'acos': return Math.acos(arg);
-    case 'atan': return Math.atan(arg);
+    case 'sin': return Math.sin(angle);
+    case 'cos': return Math.cos(angle);
+    case 'tan': return Math.tan(angle);
+    case 'cot': return 1 / Math.tan(angle);
+    case 'sec': return 1 / Math.cos(angle);
+    case 'csc': return 1 / Math.sin(angle);
+    case 'asin': return inverse(Math.asin(arg));
+    case 'acos': return inverse(Math.acos(arg));
+    case 'atan': return inverse(Math.atan(arg));
     case 'log': return Math.log10(arg);
     case 'ln': return Math.log(arg);
     case 'sqrt': return Math.sqrt(arg);
@@ -275,7 +256,6 @@ function parseFactor(): number {
     advance();
     expect('lparen', '(');
     const arg = parseExpression();
-    expect('rparen', ')');
 
     /* pow(x, y) — два аргумента через запятую */
     if (funcName === 'pow') {
@@ -285,6 +265,7 @@ function parseFactor(): number {
       return Math.pow(arg, arg2);
     }
 
+    expect('rparen', ')');
     return applyFunction(funcName, arg);
   }
 
@@ -310,31 +291,29 @@ function parseFactor(): number {
  */
 function parsePower(): number {
   let base = parseFactor();
-
-  while (peek()?.type === 'operator' && peek()?.value === '**') {
-    advance();
-    const exp = parseFactor();
-    base = Math.pow(base, exp);
+  while (peek()?.type === 'factorial') { advance(); base = factorial(base); }
+  if (peek()?.type === 'operator' && peek()?.value === '**') {
+    advance(); base = Math.pow(base, parseUnary());
   }
-
-  /* Факториал после числа/скобки */
-  while (peek()?.type === 'factorial') {
-    advance();
-    base = factorial(Math.round(base));
-  }
-
   return base;
+}
+function parseUnary(): number {
+  if (peek()?.type === 'operator' && ['+', '-'].includes(peek()!.value)) {
+    const sign = advance().value; const value = parseUnary();
+    return sign === '-' ? -value : value;
+  }
+  return parsePower();
 }
 
 /**
  * Умножение/деление/остаток: .power ((* | / | %) .power)*
  */
 function parseTerm(): number {
-  let left = parsePower();
+  let left = parseUnary();
 
   while (peek()?.type === 'operator' && ['*', '/', '%'].includes(peek()!.value)) {
     const op = advance().value;
-    const right = parsePower();
+    const right = parseUnary();
     if (op === '*') left *= right;
     else if (op === '/') {
       if (right === 0) throw new Error('Division by zero');
@@ -378,7 +357,9 @@ function parseExpression(): number {
  * safeEval('2 ** 10')         // 1024
  * safeEval('17!')             // 355687428096000
  */
-export function safeEval(expression: string): number {
+export function safeEval(expression: string, inDegrees = false): number {
+  if (expression.length > 4096) throw new Error('Expression too long');
+  degrees = inDegrees;
   if (!expression || !expression.trim()) {
     throw new Error('Empty expression');
   }
@@ -389,7 +370,7 @@ export function safeEval(expression: string): number {
     .replace(/÷/g, '/');
 
   /* Убираем завершающий оператор */
-  expr = expr.replace(/[+\-*/%]$/, '').trim();
+  expr = expr.trim();
 
   if (!expr) throw new Error('Empty expression');
 
@@ -405,5 +386,6 @@ export function safeEval(expression: string): number {
     throw new Error(`Unexpected token: ${toks[pos].type} '${toks[pos].value}'`);
   }
 
+  if (!Number.isFinite(result)) throw new Error('Result is not finite');
   return result;
 }

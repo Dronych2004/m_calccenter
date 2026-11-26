@@ -14,11 +14,16 @@
 import { useState } from 'react';
 import { t } from '../i18n';
 import { formatCurrency, formatNumber } from '../lib/format';
-import { useLoanCalculator, type PaymentType, type LoanResult } from '../hooks/useLoanCalculator';
+import { useLoanCalculator, type PaymentType } from '../hooks/useLoanCalculator';
+import { useLanguage } from '../hooks/useLanguage';
+import SeoContent from '../components/SeoContent';
+import SeoHead from '../components/SeoHead';
+import { numberValue } from '../lib/input';
 
 type DownPaymentMode = 'percent' | 'fixed';
 
 export default function AutoCreditCalculator() {
+  const lang = useLanguage();
   const [carPrice, setCarPrice] = useState('');
   const [downPayment, setDownPayment] = useState('');
   const [downPaymentMode, setDownPaymentMode] = useState<DownPaymentMode>('percent');
@@ -27,11 +32,10 @@ export default function AutoCreditCalculator() {
   const [paymentType, setPaymentType] = useState<PaymentType>('annuity');
   const [showSchedule, setShowSchedule] = useState(false);
   const [calculated, setCalculated] = useState(false);
-  const [result, setResult] = useState<LoanResult | null>(null);
 
   /* Рассчитываем первый взнос в рублях для передачи в хук */
-  const dpValue = parseFloat(downPayment) || 0;
-  const price = parseFloat(carPrice) || 0;
+  const dpValue = numberValue(downPayment, 0);
+  const price = numberValue(carPrice);
   const downPaymentRub = downPaymentMode === 'percent'
     ? price * (dpValue / 100)
     : dpValue;
@@ -53,16 +57,23 @@ export default function AutoCreditCalculator() {
     setPaymentType('annuity');
     setShowSchedule(false);
     setCalculated(false);
-    setResult(null);
   };
 
+  const result = calculated ? calculate() : null;
+
   const handleCalculate = () => {
-    setResult(calculate());
     setCalculated(true);
   };
 
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 animate-fade-in overflow-hidden">
+      <SeoHead
+        title={lang === 'ru' ? 'Калькулятор автокредита онлайн — бесплатно | CalcCenter' : 'Auto Loan Calculator Online — Free | CalcCenter'}
+        description={lang === 'ru'
+          ? 'Бесплатный онлайн калькулятор автокредита. Рассчитайте платёж, первый взнос и переплату по кредиту на автомобиль.'
+          : 'Free online auto loan calculator. Calculate payment, down payment and overpayment on a car loan.'}
+        canonical="https://calccenter.ru/auto-credit"
+      />
       {/* Заголовок */}
       <div className="text-center mb-8">
         <h1 className="text-3xl sm:text-4xl font-bold text-slate-800 mb-2 tracking-tight">
@@ -86,12 +97,12 @@ export default function AutoCreditCalculator() {
                 type="text"
                 inputMode="numeric"
                 value={carPrice}
-                onChange={(e) => setCarPrice(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setCarPrice(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
               {carPrice && (
-                <p className="mt-1.5 text-xs text-slate-300">{formatCurrency(parseFloat(carPrice))}</p>
+                <p className="mt-1.5 text-xs text-slate-300">{formatCurrency(numberValue(carPrice))}</p>
               )}
             </div>
 
@@ -105,7 +116,7 @@ export default function AutoCreditCalculator() {
                   type="text"
                   inputMode="decimal"
                   value={downPayment}
-                  onChange={(e) => setDownPayment(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                  onChange={(e) => setDownPayment(e.target.value)}
                   placeholder="0"
                   className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
                 />
@@ -136,8 +147,8 @@ export default function AutoCreditCalculator() {
               {downPayment && carPrice && (
                 <p className="mt-1.5 text-xs text-slate-300">
                   {downPaymentMode === 'percent'
-                    ? `${formatCurrency(parseFloat(carPrice) * (parseFloat(downPayment) || 0) / 100)}`
-                    : `${((parseFloat(downPayment) || 0) / parseFloat(carPrice) * 100).toFixed(1)}%`}
+                    ? `${formatCurrency(numberValue(carPrice) * (numberValue(downPayment, 0)) / 100)}`
+                    : `${((numberValue(downPayment, 0)) / numberValue(carPrice) * 100).toFixed(1)}%`}
                 </p>
               )}
             </div>
@@ -151,7 +162,7 @@ export default function AutoCreditCalculator() {
                 type="text"
                 inputMode="decimal"
                 value={interestRate}
-                onChange={(e) => setInterestRate(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                onChange={(e) => setInterestRate(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -166,7 +177,7 @@ export default function AutoCreditCalculator() {
                 type="text"
                 inputMode="numeric"
                 value={loanTerm}
-                onChange={(e) => setLoanTerm(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setLoanTerm(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -219,7 +230,8 @@ export default function AutoCreditCalculator() {
           </div>
         </div>
 
-        {/* РЕЗУЛЬТАТЫ */}
+        {calculated && !result && <p role="alert" className="my-4 text-sm text-rose-700">{lang === 'ru' ? 'Проверьте значения: нужны допустимые числа и положительный срок. Отрицательные суммы и неполные числа не принимаются.' : 'Check the inputs: valid numbers and a positive term are required. Negative amounts and malformed numbers are rejected.'}</p>}
+      {/* РЕЗУЛЬТАТЫ */}
         <div className="flex-1">
           {calculated && result ? (
             <div className="space-y-4">
@@ -381,6 +393,31 @@ export default function AutoCreditCalculator() {
           )}
         </div>
       </div>
+
+      <SeoContent
+        title={lang === 'ru' ? 'Об автокредите' : 'About Auto Loan Calculator'}
+        description={lang === 'ru'
+          ? `Автокредит — это кредит на покупку автомобиля. Наш калькулятор помогает рассчитать ежемесячный платёж, первоначальный взнос и общую стоимость кредита.
+
+Первоначальный взнос может быть выражен в процентах от стоимости автомобиля или в фиксированной сумме. Чем больше первый взнос — тем меньше ежемесячный платёж и переплата.
+
+Введите стоимость автомобиля, процентную ставку, срок кредита и размер первоначального взноса.`
+          : `An auto loan is a loan for purchasing a car. Our calculator helps you calculate the monthly payment, down payment, and total cost of the loan.
+
+Enter the car price, interest rate, loan term, and down payment amount.`}
+        formula={{
+          title: lang === 'ru' ? 'Расчёт первоначального взноса' : 'Down Payment Calculation',
+          text: 'Down Payment = Car Price × Percentage. Loan Amount = Price − Down Payment.'
+        }}
+        faq={[
+          {
+            q: lang === 'ru' ? 'Какой минимальный первый взнос?' : 'What is the minimum down payment?',
+            a: lang === 'ru'
+              ? 'Минимальный первоначальный взнос зависит от банка и программы. Обычно это от 10% до 30% стоимости автомобиля.'
+              : 'The minimum down payment depends on the bank and program. Usually 10% to 30% of the car price.'
+          },
+        ]}
+      />
     </div>
   );
 }

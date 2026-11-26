@@ -5,7 +5,7 @@
  *   ИМТ = вес(кг) / (рост(м))²
  *
  * Формула Миффлина-Сан Жеора (Basal Metabolic Rate):
- *   Мужчины: БМР = 10 × вес(кг) + 6.25 × рост(см) - 5 × возраст - 5
+ *   Мужчины: БМР = 10 × вес(кг) + 6.25 × рост(см) - 5 × возраст + 5
  *   Женщины: БМР = 10 × вес(кг) + 6.25 × рост(см) - 5 × возраст - 161
  *
  * Суточная норма = БМР × Коэффициент активности
@@ -18,6 +18,10 @@
  */
 import { useState, useCallback } from 'react';
 import { t } from '../i18n';
+import { useLanguage } from '../hooks/useLanguage';
+import SeoContent from '../components/SeoContent';
+import SeoHead from '../components/SeoHead';
+import { numberValue } from '../lib/input';
 
 /* Тип пола */
 type Gender = 'male' | 'female';
@@ -58,6 +62,7 @@ function getBMICategory(bmi: number): BMICategory {
 
 /* ==================== ГЛАВНЫЙ КОМПОНЕНТ ==================== */
 export default function BMICalculator() {
+  const lang = useLanguage();
   const [gender, setGender] = useState<Gender>('male');
   const [height, setHeight] = useState('');
   const [weight, setWeight] = useState('');
@@ -65,16 +70,15 @@ export default function BMICalculator() {
   const [activityIndex, setActivityIndex] = useState(0);
   const [targetWeight, setTargetWeight] = useState('');
   const [calculated, setCalculated] = useState(false);
-  const [result, setResult] = useState<ReturnType<typeof calculate> | null>(null);
 
   /* ==================== ВЫЧИСЛЕНИЯ ==================== */
 
   const calculate = useCallback(() => {
-    const h = parseFloat(height);
-    const w = parseFloat(weight);
-    const a = parseInt(age);
+    const h = numberValue(height);
+    const w = numberValue(weight);
+    const a = numberValue(age);
 
-    if (!h || !w || !a || h <= 0 || w <= 0 || a <= 0) return null;
+    if (![h, w, a].every(Number.isFinite) || h < 50 || h > 250 || w < 20 || w > 500 || !Number.isInteger(a) || a < 18 || a > 120 || (targetWeight.trim() && (!Number.isFinite(numberValue(targetWeight)) || numberValue(targetWeight) < 20 || numberValue(targetWeight) > 500))) return null;
 
     /* ИМТ */
     const heightM = h / 100;
@@ -99,6 +103,7 @@ export default function BMICalculator() {
       bmrHarris = 447.593 + 9.247 * w + 3.098 * h - 4.330 * a;
     }
     const dailyHarris = bmrHarris * activity.factor;
+    if (bmrMifflin <= 0 || bmrHarris <= 0) return null;
 
     /* Категория ИМТ */
     const category = getBMICategory(bmi);
@@ -112,24 +117,25 @@ export default function BMICalculator() {
       deficit: number;
       weeksToGoal: number;
     } | null = null;
-    const tw = parseFloat(targetWeight);
-    if (tw && tw > 0 && tw !== w) {
+    const tw = numberValue(targetWeight);
+    if (tw && tw > 0 && tw !== w && (tw > w || dailyMifflin > 1200)) {
       const diffKg = tw - w;
 
       /* Формула простая: дефицит 500 ккал/день от текущей нормы */
       const deficit = 500;
-      const recommendedCalories = Math.round(dailyMifflin - deficit);
+      const recommendedCalories = Math.round(dailyMifflin + (diffKg > 0 ? deficit : -deficit));
 
       /* Срок: кг × 7700 / дефицит / 7 */
       const totalDeficitCal = Math.abs(diffKg) * 7700;
-      const weeksToGoal = Math.ceil(totalDeficitCal / (deficit * 7));
+      const actualChange = Math.abs(dailyMifflin - Math.max(1200, recommendedCalories));
+      const weeksToGoal = actualChange > 0 ? Math.ceil(totalDeficitCal / (actualChange * 7)) : 0;
 
       targetAnalysis = {
         goal: diffKg < 0 ? t('bmi.loseWeightGoal') : t('bmi.gainWeightGoal'),
         diffKg: Math.abs(diffKg),
         currentCalories: Math.round(dailyMifflin),
         recommendedCalories: Math.max(1200, recommendedCalories),
-        deficit,
+        deficit: diffKg > 0 ? -deficit : deficit,
         weeksToGoal,
       };
     }
@@ -137,8 +143,9 @@ export default function BMICalculator() {
     return { bmi, bmrMifflin, bmrHarris, dailyMifflin, dailyHarris, category, targetAnalysis };
   }, [gender, height, weight, age, activityIndex, targetWeight]);
 
+  const result = calculated ? calculate() : null;
+
   const handleCalculate = () => {
-    setResult(calculate());
     setCalculated(true);
   };
 
@@ -150,13 +157,20 @@ export default function BMICalculator() {
     setActivityIndex(0);
     setTargetWeight('');
     setCalculated(false);
-    setResult(null);
   };
 
   /* ==================== РЕНДЕР ==================== */
 
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 animate-fade-in overflow-hidden">
+      <SeoHead
+        title={lang === 'ru' ? 'ИМТ калькулятор — индекс массы тела и калории | CalcCenter' : 'BMI Calculator — Body Mass Index & Calories | CalcCenter'}
+        description={lang === 'ru'
+          ? 'Бесплатный калькулятор ИМТ (индекса массы тела) и суточной нормы калорий. Узнайте свой идеальный вес и норму калорий.'
+          : 'Free BMI (Body Mass Index) and daily calorie calculator. Find your ideal weight and calorie needs.'}
+        canonical="https://calccenter.ru/bmi"
+      />
+      <p className="mb-4 text-sm text-slate-600">{lang === 'ru' ? 'Для взрослых от 18 лет. ИМТ и калории — ориентировочные показатели, не диагноз. Срок изменения веса — условная линейная оценка; она не учитывает адаптацию организма. Для детей, беременности и назначения питания эта модель не подходит.' : 'For adults aged 18+. BMI and calories are estimates, not a diagnosis. Weight-change timing is a simplified linear estimate and does not account for metabolic adaptation.'}</p>
       {/* Заголовок */}
       <div className="text-center mb-8">
         <h1 className="text-3xl sm:text-4xl font-bold text-slate-800 mb-2 tracking-tight">{t('bmi.title')}</h1>
@@ -201,7 +215,7 @@ export default function BMICalculator() {
                 type="text"
                 inputMode="numeric"
                 value={height}
-                onChange={(e) => setHeight(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setHeight(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -214,7 +228,7 @@ export default function BMICalculator() {
                 type="text"
                 inputMode="decimal"
                 value={weight}
-                onChange={(e) => setWeight(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                onChange={(e) => setWeight(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -229,7 +243,7 @@ export default function BMICalculator() {
                 type="text"
                 inputMode="decimal"
                 value={targetWeight}
-                onChange={(e) => setTargetWeight(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                onChange={(e) => setTargetWeight(e.target.value)}
                 placeholder="—"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -242,7 +256,7 @@ export default function BMICalculator() {
                 type="text"
                 inputMode="numeric"
                 value={age}
-                onChange={(e) => setAge(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setAge(e.target.value)}
                 placeholder="0"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-700 text-base font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
               />
@@ -286,7 +300,8 @@ export default function BMICalculator() {
           </div>
         </div>
 
-        {/* РЕЗУЛЬТАТЫ */}
+        {calculated && !result && <p role="alert" className="my-4 text-sm text-rose-700">{lang === 'ru' ? 'Проверьте значения: нужны допустимые числа и положительный срок. Отрицательные суммы и неполные числа не принимаются.' : 'Check the inputs: valid numbers and a positive term are required. Negative amounts and malformed numbers are rejected.'}</p>}
+      {/* РЕЗУЛЬТАТЫ */}
         <div className="flex-1">
           {calculated && result ? (
             <div className="space-y-4">
@@ -385,7 +400,7 @@ export default function BMICalculator() {
                   {/* Рекомендуемые калории — главная карточка */}
                   <div className="bg-linear-to-br from-emerald-500 to-teal-500 rounded-xl p-4 text-white text-center mb-3">
                     <p className="text-xs font-medium text-white/70 mb-1">
-                      {t('bmi.recommendedDaily')}
+                      {lang === 'ru' ? 'Условная калорийность для выбранной цели' : 'Illustrative calories for the selected goal'}
                     </p>
                     <p className="text-3xl font-extrabold">
                       {result.targetAnalysis.recommendedCalories.toLocaleString('ru-RU')}
@@ -407,10 +422,10 @@ export default function BMICalculator() {
                   <div className="grid grid-cols-2 gap-3">
                     <div className="bg-slate-50 rounded-xl p-3 text-center">
                       <p className="text-[11px] text-slate-400 mb-1">
-                        {t('bmi.dailyDeficit')}
+                        {lang === 'ru' ? 'Изменение калорий от поддержания' : 'Change from maintenance calories'}
                       </p>
                       <p className="text-base font-bold text-emerald-600">
-                        −{result.targetAnalysis.deficit.toLocaleString('ru-RU')} ккал
+                        {result.targetAnalysis.deficit < 0 ? '+' : '−'}{Math.abs(result.targetAnalysis.deficit).toLocaleString('ru-RU')} ккал
                       </p>
                     </div>
                     <div className="bg-slate-50 rounded-xl p-3 text-center">
@@ -426,7 +441,7 @@ export default function BMICalculator() {
                   </div>
 
                   <p className="text-[11px] text-slate-300 mt-3 text-center">
-                    {t('bmi.safePace')}
+                    {lang === 'ru' ? 'Условная оценка без прогноза фактического изменения веса.' : 'Illustrative estimate, not a prediction of actual weight change.'}
                   </p>
                 </div>
               )}
@@ -446,6 +461,41 @@ export default function BMICalculator() {
           )}
         </div>
       </div>
+
+      <SeoContent
+        title={lang === 'ru' ? 'Об ИМТ и расчёте калорий' : 'About BMI and Calorie Calculator'}
+        description={lang === 'ru'
+          ? `Калькулятор ИМТ (индекса массы тела) определяет, соответствует ли ваш вес норме. ИМТ рассчитывается по формуле: вес (кг) / рост² (м).
+
+Помимо ИМТ, калькулятор рассчитывает суточную норму калорий по двум формулам: Миффлина-Сан Жеора и Харриса-Бенедикта.
+
+Калькулятор также определит целевой вес для вашего роста и поможет составить план по достижению нормального ИМТ.`
+          : `The BMI calculator determines whether your weight is normal. BMI is calculated as: weight (kg) / height² (m).
+
+In addition to BMI, the calculator calculates daily calorie needs using two formulas: Mifflin-St Jeor and Harris-Benedict.
+
+The calculator also determines your target weight and helps create a plan to achieve a normal BMI.`}
+        formula={{
+          title: lang === 'ru' ? 'Формулы расчёта' : 'Calculation Formulas',
+          text: lang === 'ru'
+            ? 'ИМТ = Вес (кг) / Рост² (м). Норма ИМТ: 18.5–24.9.'
+            : 'BMI = Weight (kg) / Height² (m). Normal BMI: 18.5–24.9.'
+        }}
+        faq={[
+          {
+            q: lang === 'ru' ? 'Какой ИМТ считается нормой?' : 'What BMI is considered normal?',
+            a: lang === 'ru'
+              ? 'Нормальный ИМТ — от 18.5 до 24.9. Ниже 18.5 — недостаточный вес, выше 25 — избыточный, выше 30 — ожирение.'
+              : 'Normal BMI is 18.5 to 24.9. Below 18.5 is underweight, above 25 is overweight, above 30 is obese.'
+          },
+          {
+            q: lang === 'ru' ? 'Сколько калорий нужно в день?' : 'How many calories do I need per day?',
+            a: lang === 'ru'
+              ? 'Для средней женщины — 1800–2200 ккал/день, для мужчины — 2200–2800 ккал/день.'
+              : 'For an average woman — 1800–2200 kcal/day, for a man — 2200–2800 kcal/day.'
+          },
+        ]}
+      />
     </div>
   );
 }
